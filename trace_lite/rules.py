@@ -21,6 +21,8 @@ from trace_lite.text import format_duration, format_money, plural
 UNUSUAL_RATIO = 10
 # Если у счёта меньше операций, сравниваем с обычной суммой по файлу.
 MIN_HISTORY = 3
+# Счёт похож на магазин: много разных отправителей, сам ничего не отправляет.
+SHOP_SENDERS = 10
 # Мелкие суммы часто совпадают случайно, поэтому переводы ниже
 # пяти медиан файла не считаются пересылкой.
 LARGE_RATIO = 5
@@ -53,7 +55,8 @@ PHYSICAL_CHANNELS = {"card", "atm"}
 TWO_CITIES_WINDOW = timedelta(hours=2)
 
 RULE_NAMES = {
-    "unusual_amount": "Необычно крупная сумма",
+    "unusual_amount": "Необычно крупная сумма новому получателю",
+    "large_familiar": "Крупная сумма, но похоже на обычную жизнь",
     "night_series": "Ночная серия переводов",
     "transit": "Транзитный счёт",
     "chain": "Цепочка посредников",
@@ -71,6 +74,10 @@ class Finding:
     rule: str
     accounts: list
     reasons: dict  # номер операции -> причина простыми словами
+    summary: str = ""  # причина для счёта, если она звучит иначе
+
+    def account_reason(self):
+        return self.summary or next(iter(self.reasons.values()))
 
 
 class Ledger:
@@ -86,17 +93,21 @@ class Ledger:
         self.typical_amount = median(row.amount for row in self.rows)
         self.large_amount = self.typical_amount * LARGE_RATIO
 
+    def looks_like_shop(self, account):
+        senders = {row.sender_account for row in self.received.get(account, [])}
+        return len(senders) >= SHOP_SENDERS and account not in self.sent
+
     def sent_after(self, account, moment, window):
         return [
             row
-            for row in self.sent[account]
+            for row in self.sent.get(account, [])
             if moment < row.timestamp <= moment + window
         ]
 
     def received_before(self, account, moment, window):
         return [
             row
-            for row in self.received[account]
+            for row in self.received.get(account, [])
             if moment - window <= row.timestamp < moment
         ]
 
@@ -110,6 +121,11 @@ def find_all(transactions):
 
 
 def find_unusual_amounts(ledger):
+    """Крупная для счёта сумма. Если есть мирное объяснение, правило слабее.
+
+    Мирные объяснения: получатель похож на магазин, получатель уже знаком
+    или у счёта нет других операций, чтобы судить о его привычках.
+    """
     findings = []
     for account, rows in ledger.sent.items():
         for position, row in enumerate(rows):
@@ -130,9 +146,19 @@ def find_unusual_amounts(ledger):
                     base,
                     format_money(usual),
                 )
-                findings.append(
-                    Finding("unusual_amount", [account], {row.transaction_id: reason})
-                )
+                known = {other.receiver_account for other in rows[:position]}
+                if not others:
+                    rule = "large_familiar"
+                elif ledger.looks_like_shop(row.receiver_account):
+                    rule = "large_familiar"
+                    reason += ", получатель похож на магазин"
+                elif row.receiver_account in known:
+                    rule = "large_familiar"
+                    reason += ", но получатель уже знаком"
+                else:
+                    rule = "unusual_amount"
+                    reason += ", получатель новый"
+                findings.append(Finding(rule, [account], {row.transaction_id: reason}))
     return findings
 
 
@@ -153,7 +179,10 @@ def find_night_series(ledger):
                     len(series),
                     format_duration(series[-1].timestamp - series[0].timestamp),
                 )
-            findings.append(Finding("night_series", [account], reasons))
+            summary = "{} переводов ночью подряд разным получателям за {}".format(
+                len(series), format_duration(series[-1].timestamp - series[0].timestamp)
+            )
+            findings.append(Finding("night_series", [account], reasons, summary))
     return findings
 
 
@@ -262,7 +291,16 @@ def find_below_limit(ledger):
                 reasons[row.transaction_id] = (
                     "{} чуть ниже порога {}, таких переводов одному получателю: {}"
                 ).format(format_money(row.amount), format_money(limit), len(series))
-            findings.append(Finding("below_limit", [sender, receiver], reasons))
+            summary = "{} {} {} → {} чуть ниже порога {} за сутки".format(
+                len(series),
+                plural(len(series), "перевод", "перевода", "переводов"),
+                sender,
+                receiver,
+                format_money(limit),
+            )
+            findings.append(
+                Finding("below_limit", [sender, receiver], reasons, summary)
+            )
     return findings
 
 
@@ -405,4 +443,8 @@ def _describe_path(rule, path):
                 number, len(path), duration, route
             )
         reasons[row.transaction_id] = text
-    return Finding(rule, accounts, reasons)
+    if rule == "cycle":
+        summary = text
+    else:
+        summary = "участник цепочки посредников за {}: {}".format(duration, route)
+    return Finding(rule, accounts, reasons, summary)
