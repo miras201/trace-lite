@@ -2,15 +2,14 @@
 
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 
 from trace_lite.loader import LoadError, load_transactions, summarize
+from trace_lite.rules import RULE_NAMES, find_all
+from trace_lite.text import format_number
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
-
-
-def format_number(value):
-    return "{:,.0f}".format(value).replace(",", " ")
 
 
 def read_source():
@@ -63,6 +62,64 @@ def show_data(result):
     )
 
 
+def show_findings(transactions):
+    findings = find_all(transactions)
+    if not findings:
+        st.info("Правила не нашли в файле подозрительных схем.")
+        return
+    marked = set()
+    for finding in findings:
+        marked.update(finding.reasons)
+    st.write(
+        "Правила отметили операций: {} из {}. Это повод проверить, а не обвинение.".format(
+            format_number(len(marked)), format_number(len(transactions))
+        )
+    )
+
+    found_names = [
+        name
+        for code, name in RULE_NAMES.items()
+        if any(finding.rule == code for finding in findings)
+    ]
+    chosen = st.selectbox("Правило", ["Все правила"] + found_names)
+    rows = []
+    for finding in findings:
+        name = RULE_NAMES[finding.rule]
+        if chosen not in ("Все правила", name):
+            continue
+        for transaction_id, reason in finding.reasons.items():
+            rows.append(
+                {"transaction_id": transaction_id, "rule": name, "reason": reason}
+            )
+    table = pd.DataFrame(rows).merge(
+        transactions[
+            ["transaction_id", "sender_account", "receiver_account", "amount"]
+        ],
+        on="transaction_id",
+    )
+    st.dataframe(
+        table[
+            [
+                "transaction_id",
+                "sender_account",
+                "receiver_account",
+                "amount",
+                "rule",
+                "reason",
+            ]
+        ],
+        hide_index=True,
+        column_config={
+            "transaction_id": "Операция",
+            "sender_account": "Отправитель",
+            "receiver_account": "Получатель",
+            "amount": st.column_config.NumberColumn("Сумма, ₸", format="localized"),
+            "rule": "Правило",
+            "reason": st.column_config.TextColumn("Почему отмечено", width="large"),
+        },
+    )
+
+
 def main():
     st.set_page_config(page_title="TRACE Lite", layout="wide")
     st.title("TRACE Lite")
@@ -77,7 +134,11 @@ def main():
     except LoadError as error:
         st.error(str(error))
         return
-    show_data(result)
+    data_tab, findings_tab = st.tabs(["Данные", "Находки"])
+    with data_tab:
+        show_data(result)
+    with findings_tab:
+        show_findings(result.transactions)
 
 
 main()
