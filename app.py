@@ -8,6 +8,8 @@ import pandas as pd
 import streamlit as st
 
 from trace_lite.graph_screen import show_graph
+from trace_lite.groups import find_groups
+from trace_lite.groups_screen import show_groups
 from trace_lite.loader import LoadError, load_transactions, summarize
 from trace_lite.notes import note_button, show_notes_panel
 from trace_lite.rules import RULE_NAMES, find_all
@@ -24,7 +26,7 @@ DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
-SCREENS = ["Данные", "Риски", "Находки"]
+SCREENS = ["Данные", "Риски", "Группы", "Находки"]
 LEVELS = ["высокий", "средний", "низкий"]
 
 
@@ -91,9 +93,8 @@ def open_graph(account):
 
 
 def close_graph():
-    """Граф открывается с карточки риска, поэтому и возвращаемся к рискам."""
+    """Возвращает туда, откуда граф открыли: к рискам или к группе."""
     st.session_state["graph_open"] = False
-    st.session_state["screen"] = "Риски"
 
 
 def change_screen():
@@ -101,6 +102,7 @@ def change_screen():
     if st.session_state["screen"] is None:
         st.session_state["screen"] = st.session_state["last_screen"]
     st.session_state["graph_open"] = False
+    st.session_state["group"] = None
 
 
 def choose_levels(levels):
@@ -354,7 +356,8 @@ def analyse(raw):
     findings = find_all(result.transactions)
     scored = score_transactions(result.transactions, findings)
     accounts = score_accounts(result.transactions, findings)
-    return result, findings, scored, accounts
+    groups = find_groups(scored, findings)
+    return result, findings, scored, accounts, groups
 
 
 def prepare_state(raw):
@@ -366,6 +369,8 @@ def prepare_state(raw):
         st.session_state["marked_transfers"] = set()
         st.session_state.pop("account", None)
         st.session_state["graph_open"] = False
+        st.session_state["group"] = None
+        st.session_state["comments"] = {}
     defaults = {
         "screen": SCREENS[0],
         "subject": "Операции",
@@ -390,7 +395,7 @@ def main():
         st.info("Загрузите CSV-файл или включите демо-файл.")
         return
     try:
-        result, findings, scored, accounts = analyse(raw)
+        result, findings, scored, accounts, groups = analyse(raw)
     except LoadError as error:
         st.error(str(error))
         return
@@ -405,11 +410,15 @@ def main():
         on_change=change_screen,
     )
     if st.session_state["graph_open"]:
+        back = "← Назад к группе" if screen == "Группы" else "← Назад к рискам"
         screen = "Граф"
-        st.button("← Назад к рискам", on_click=close_graph)
-        show_graph(transactions, findings, accounts)
+        st.button(back, on_click=close_graph)
+        show_graph(transactions, findings, scored, accounts)
     elif screen == "Риски":
         show_risks(scored, accounts)
+    elif screen == "Группы":
+        show_groups(transactions, groups, accounts)
+        screen = "Группы {}".format(st.session_state["group"])
     elif screen == "Находки":
         show_findings(transactions, findings)
     else:

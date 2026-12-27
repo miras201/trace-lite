@@ -1,5 +1,6 @@
 """Общие части экранов."""
 
+import time
 from html import escape
 
 import streamlit as st
@@ -92,12 +93,15 @@ STYLES = """
 
 SCROLL_TO_TOP = """
 <script>
-/* {} */
-for (const delay of [0, 150, 500]) {{
-    setTimeout(() => {{
-        const page = document.querySelector('[data-testid="stMain"]');
-        if (page) {{ page.scrollTo(0, 0); }}
-    }}, delay);
+/* Streamlit может выполнить скрипт повторно, поэтому номер запоминается. */
+if (window.traceLiteScroll !== "{0}") {{
+    window.traceLiteScroll = "{0}";
+    for (const delay of [0, 150, 500]) {{
+        setTimeout(() => {{
+            const page = document.querySelector('[data-testid="stMain"]');
+            if (page) {{ page.scrollTo(0, 0); }}
+        }}, delay);
+    }}
 }}
 </script>
 """
@@ -111,8 +115,7 @@ def scroll_to_top_on_new_screen(screen):
     """Streamlit оставляет прокрутку от прошлого экрана, поэтому поднимаем сами."""
     if st.session_state.get("shown_screen") != screen:
         st.session_state["shown_screen"] = screen
-        st.session_state["scrolls"] = st.session_state.get("scrolls", 0) + 1
-    # Скрипт выполняется, только когда его текст изменился.
+        st.session_state["scrolls"] = time.time_ns()
     st.html(
         SCROLL_TO_TOP.format(st.session_state["scrolls"]),
         unsafe_allow_javascript=True,

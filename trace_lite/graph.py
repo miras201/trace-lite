@@ -15,6 +15,8 @@ from trace_lite.scoring import RULE_WEIGHTS
 MAX_NEIGHBOURS = 30
 PER_ROW = 10
 ROW_HEIGHT = 150
+# Большая группа с кругом внутри рисуется слева направо, а не кольцом.
+MAX_CIRCLE = 6
 STACK_HEIGHT = 95
 TIGHT_STACK_HEIGHT = 72
 
@@ -128,7 +130,9 @@ def place_scheme(transfers, account):
         flow.add_edge(row.sender_account, row.receiver_account)
 
     if not nx.is_directed_acyclic_graph(flow):
-        return _place_circle(transfers, flow)
+        if len(flow) <= MAX_CIRCLE:
+            return _place_circle(transfers, flow)
+        flow = _without_returns(transfers, account)
 
     positions = {}
     for column, layer in enumerate(nx.topological_generations(flow)):
@@ -138,6 +142,28 @@ def place_scheme(transfers, account):
         for number, member in enumerate(members):
             positions[member] = (column * 1.6, (middle - number) * height)
     return positions
+
+
+def place_group(transfers, account):
+    """Группа из нескольких схем: связанные счета рядом, остальные дальше.
+
+    Одна схема остаётся слева направо, так её проще читать.
+    """
+    links = nx.Graph()
+    for row in transfers:
+        if row.sender_account != row.receiver_account:
+            links.add_edge(row.sender_account, row.receiver_account)
+    hubs = sum(1 for _, degree in links.degree() if degree > 2)
+    if len(links) <= MAX_CIRCLE or hubs < 2:
+        return place_scheme(transfers, account)
+    # Начальное место по дальности связей, потом силы расправляют узлы.
+    start = nx.circular_layout(sorted(links))
+    places = nx.spring_layout(links, pos=start, k=1.8, iterations=400, seed=1)
+    width = 0.55 * len(links) ** 0.5
+    return {
+        name: (float(x) * width * 1.5, float(y) * 115 * len(links) ** 0.5)
+        for name, (x, y) in places.items()
+    }
 
 
 def place_neighbours(network, account, positions, near):
@@ -174,6 +200,18 @@ def place_neighbours(network, account, positions, near):
             for number, other in enumerate(row):
                 placed[other] = (centre + (number - (len(row) - 1) / 2) * 0.8, y)
     return placed
+
+
+def _without_returns(transfers, account):
+    """Переводы по порядку времени без тех, что возвращают деньги назад."""
+    flow = nx.DiGraph()
+    flow.add_node(account)
+    for row in transfers:
+        sender, receiver = row.sender_account, row.receiver_account
+        flow.add_nodes_from([sender, receiver])
+        if not nx.has_path(flow, receiver, sender):
+            flow.add_edge(sender, receiver)
+    return flow
 
 
 def _place_circle(transfers, flow):
