@@ -47,6 +47,7 @@ def show_graph(transactions, findings, accounts):
             name, accounts.loc[name, "risk_score"]
         ),
     )
+    st.header("Граф связей: {}".format(account))
     _show_summary(account, accounts.loc[account])
 
     schemes = account_schemes(findings, transactions, account)
@@ -84,7 +85,9 @@ def show_graph(transactions, findings, accounts):
 
 
 def _show_summary(account, row):
-    with st.container(border=True):
+    is_marked = account in st.session_state["marked_accounts"]
+    card_key = "marked card graph" if is_marked else "card graph"
+    with st.container(border=True, key=card_key):
         score, money, reasons, action = st.columns([1.1, 2, 5, 2])
         score.markdown(
             ":{}[**{}**]  \n{}".format(
@@ -97,7 +100,6 @@ def _show_summary(account, row):
             )
         )
         reasons.html(reasons_html(row["reasons"]))
-        is_marked = account in st.session_state["marked_accounts"]
         action.button(
             "Снять отметку" if is_marked else "Отметить для проверки",
             on_click=toggle_mark,
@@ -105,7 +107,7 @@ def _show_summary(account, row):
             type="secondary" if is_marked else "primary",
         )
         if is_marked:
-            action.markdown(":blue-background[Отмечен для проверки]")
+            action.markdown(":red-background[**Отмечен для проверки**]")
         note_button("Граф → карточка счёта {}".format(account), action)
 
 
