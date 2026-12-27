@@ -19,8 +19,14 @@ FILL = {"высокий": (198, 47, 59), "средний": (217, 119, 6), "ни�
 RED = (198, 47, 59)
 DARK = (31, 41, 55)
 GRAY = (107, 114, 128)
+COMMENT_FILL = (253, 240, 241)
 NODE = 4.6
 MAX_OTHER_ROWS = 15
+LIMITS = (
+    "Ограничения. Система видит только движение денег: сумму, время, город и "
+    "канал. Причину перевода она не знает и может ошибаться. Владелец счёта сам "
+    "может быть жертвой. Решение принимает аналитик."
+)
 
 
 class Report(FPDF):
@@ -49,6 +55,26 @@ class Report(FPDF):
         self.set_text_color(*color)
         text = keep_numbers_whole(text)
         self.multi_cell(0, 5.8, text, align="L", new_x="LMARGIN", new_y="NEXT")
+
+    def comment_box(self, text):
+        """Слова аналитика на цветном фоне с красной чертой слева."""
+        self.set_font("DejaVu", size=11.5)
+        self.set_text_color(*DARK)
+        self.set_fill_color(*COMMENT_FILL)
+        self.set_draw_color(*RED)
+        self.set_line_width(0.8)
+        self.multi_cell(
+            0,
+            6.4,
+            text,
+            border="L",
+            fill=True,
+            align="L",
+            padding=(2, 3, 2, 4),
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+        self.set_line_width(0.2)
 
     def bullets(self, lines):
         for line in lines:
@@ -100,17 +126,16 @@ def build_report(
     else:
         pdf.text_line("{}.".format(outcome.capitalize() or "Счёт ещё не проверен"))
     if comment.strip():
-        pdf.text_line("Комментарий аналитика: {}".format(comment.strip()))
+        pdf.title_line("Комментарий аналитика")
+        pdf.comment_box(comment.strip())
 
     if scheme is not None:
         _add_scheme(pdf, account, scheme, transfers, accounts)
     _add_transfers(pdf, account, scored)
-    pdf.title_line("Ограничения")
-    pdf.text_line(
-        "Система видит только движение денег: сумму, время, город и канал. Причину "
-        "перевода она не знает и может ошибаться. Владелец счёта сам может быть "
-        "жертвой. Решение принимает аналитик."
-    )
+    # Абзац не разрывается между страницами.
+    with pdf.unbreakable() as block:
+        block.ln(3)
+        block.text_line(LIMITS, 8.5, GRAY)
     return bytes(pdf.output())
 
 
@@ -210,7 +235,7 @@ def _draw_scheme(pdf, account, scheme, transfers, accounts):
         if roles.get(name):
             _centered(pdf, x, y + NODE + 3.6, roles[name], 6.5, GRAY)
     pdf.set_line_width(0.2)
-    pdf.set_y(top + height)
+    pdf.set_y(max(y for _, y in points.values()) + NODE + 7)
 
 
 def _draw_arrow(pdf, start, end, label, crowded):
