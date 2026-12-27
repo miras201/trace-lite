@@ -16,21 +16,13 @@ from trace_lite.notes import note_button
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import SCENARIOS
 from trace_lite.text import format_duration, format_money
-from trace_lite.ui import LEVEL_COLORS, reasons_html
+from trace_lite.ui import LEVEL_COLORS, reasons_html, toggle_mark
 
 CONTEXT = {
     "Только схема": 0,
     "Соседи на 1 шаг": 1,
     "Соседи на 2 шага": 2,
 }
-
-
-def toggle_mark(account):
-    marked = st.session_state["marked"]
-    if account in marked:
-        marked.remove(account)
-    else:
-        marked.add(account)
 
 
 def open_clicked_account(chart_key):
@@ -77,8 +69,15 @@ def show_graph(transactions, findings, accounts):
     else:
         st.info("Правила не нашли схем с этим счётом. Ниже его обычные связи.")
 
-    context = st.radio("Что показать на графе", list(CONTEXT), key="context", horizontal=True)
-    _show_figure(transactions, accounts, account, scheme, CONTEXT[context])
+    # Ключ свой у каждой схемы, поэтому каждая начинается с первого варианта.
+    options = list(CONTEXT) if scheme else list(CONTEXT)[1:]
+    context = st.radio(
+        "Что показать на графе",
+        options,
+        key="context {} {}".format(account, number if scheme else "без схемы"),
+        horizontal=True,
+    )
+    _show_figure(transactions, accounts, account, scheme, context)
     if scheme is not None:
         _show_path(_scheme_transfers(transactions, scheme))
         _show_scenario(scheme)
@@ -98,15 +97,15 @@ def _show_summary(account, row):
             )
         )
         reasons.html(reasons_html(row["reasons"]))
-        is_marked = account in st.session_state["marked"]
+        is_marked = account in st.session_state["marked_accounts"]
         action.button(
             "Снять отметку" if is_marked else "Отметить для проверки",
             on_click=toggle_mark,
-            args=(account,),
+            args=("marked_accounts", account),
             type="secondary" if is_marked else "primary",
         )
         if is_marked:
-            action.write("Отмечен для проверки")
+            action.markdown(":blue-background[Отмечен для проверки]")
         note_button("Граф → карточка счёта {}".format(account), action)
 
 
@@ -115,15 +114,16 @@ def _scheme_transfers(transactions, scheme):
     return list(chosen.itertuples(index=False))
 
 
-def _show_figure(transactions, accounts, account, scheme, steps):
+def _show_figure(transactions, accounts, account, scheme, context):
+    steps = CONTEXT[context]
     network = build_network(transactions)
     transfers = _scheme_transfers(transactions, scheme) if scheme else []
-    if scheme is None and steps == 0:
-        steps = 1
     near, hidden = neighbours(network, account, steps, accounts["risk_score"])
     scheme_positions = place_scheme(transfers, account)
     positions = place_neighbours(network, account, scheme_positions, near)
     roles = scheme_roles(scheme) if scheme else {}
+    for name in st.session_state["marked_accounts"]:
+        roles[name] = "<br>".join(filter(None, [roles.get(name), "отмечен"]))
 
     figure = draw_graph(network, positions, account, transfers, roles, accounts, near)
     chart_key = "graph {} {} {}".format(
@@ -141,7 +141,7 @@ def _show_figure(transactions, accounts, account, scheme, steps):
         "Граф → рисунок, счёт {}, {}, {}".format(
             account,
             RULE_NAMES[scheme.rule] if scheme else "без схемы",
-            st.session_state["context"].lower(),
+            context.lower(),
         )
     )
     st.caption(
@@ -180,11 +180,11 @@ def _show_path(transfers):
 
 def _show_scenario(scheme):
     story, checks = SCENARIOS[scheme.rule]
-    st.subheader("Возможный сценарий и что проверить")
+    st.subheader("Возможный сценарий")
+    st.markdown("\n".join("- " + line for line in story))
+    st.subheader("Что проверить")
+    st.markdown("\n".join("- " + line for line in checks))
     note_button("Граф → сценарий: {}".format(RULE_NAMES[scheme.rule]))
-    st.write(story)
-    for check in checks:
-        st.write("- " + check)
     st.caption(
         "Это предположение. Система видит только движение денег, "
         "решение принимает аналитик."

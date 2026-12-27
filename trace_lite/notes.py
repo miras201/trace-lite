@@ -68,15 +68,19 @@ def note_button(place, container=st):
     """Кнопка заметки у блока. place описывает место словами."""
     if not notes_enabled():
         return
-    count = sum(1 for note in load_notes() if note["place"] == place)
+    count = st.session_state.get("note_places", []).count(place)
     label = "Заметка" if count == 0 else "Заметка: {}".format(count)
-    with container.popover(label):
-        st.caption(place)
-        with st.form("note {}".format(place), clear_on_submit=True, border=False):
-            text = st.text_area("Что поправить")
-            if st.form_submit_button("Сохранить") and text.strip():
-                add_note(place, text)
-                st.rerun()
+    if container.button(label, key="note {}".format(place), type="tertiary"):
+        write_note(place)
+
+
+@st.dialog("Заметка")
+def write_note(place):
+    st.caption(place)
+    text = st.text_area("Что поправить")
+    if st.button("Сохранить", type="primary") and text.strip():
+        add_note(place, text)
+        st.rerun()
 
 
 def show_notes_panel():
@@ -84,6 +88,8 @@ def show_notes_panel():
     if not notes_enabled():
         return
     notes = load_notes()
+    # Места запоминаем один раз, чтобы не читать файл у каждой кнопки.
+    st.session_state["note_places"] = [note["place"] for note in notes]
     with st.sidebar:
         st.header("Заметки: {}".format(len(notes)))
         if not notes:
@@ -91,6 +97,7 @@ def show_notes_panel():
             return
         st.write("Скопируйте всё кнопкой справа вверху и отправьте Claude:")
         st.code(notes_as_text(notes), language=None, wrap_lines=True)
+        st.button("Удалить все", on_click=save_notes, args=([],))
         for position, note in enumerate(notes):
             with st.container(border=True):
                 st.caption("{}, {}".format(note["place"], note["time"]))

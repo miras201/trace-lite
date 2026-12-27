@@ -23,8 +23,24 @@ def test_analyst_path():
     assert app.session_state["screen"] == "Граф"
     account = app.session_state["account"]
     click(app, "Отметить для проверки")
-    assert app.session_state["marked"] == {account}
+    assert app.session_state["marked_accounts"] == {account}
+
+    app.session_state["screen"] = "Риски"
+    app.run()
+    assert any("{} отмечен".format(account) in text.proto.body for text in app.get("html"))
+    click(app, "Отметить")
+    assert len(app.session_state["marked_transfers"]) == 1
 
     app.session_state["screen"] = "Находки"
     app.run()
     assert not app.exception
+
+
+def test_page_stays_in_range_after_fast_clicks():
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    app.toggle[0].set_value(True).run()
+    app.session_state["screen"] = "Риски"
+    app.run()
+    app.session_state["page Операции высокий средний"] = -7
+    app.run()
+    assert any(text.value == "Страница 1 из 11" for text in app.markdown)
