@@ -1,5 +1,7 @@
 """Интерфейс TRACE Lite. Запуск: streamlit run app.py"""
 
+from html import escape
+from math import ceil
 from pathlib import Path
 
 import pandas as pd
@@ -8,13 +10,13 @@ import streamlit as st
 from trace_lite.loader import LoadError, load_transactions, summarize
 from trace_lite.rules import RULE_NAMES, find_all
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
-from trace_lite.text import format_number
+from trace_lite.text import format_money, format_number
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
-# Высота строки, в которую помещаются три причины одна под другой.
-THREE_LINES = 76
+ROWS_PER_PAGE = 10
+LEVEL_COLORS = {"высокий": "red", "средний": "orange", "низкий": "green"}
 
 
 def read_source():
@@ -69,19 +71,47 @@ def show_data(result):
 
 def reason_column(title, reasons):
     """Колонка не уже самой длинной причины, иначе таблица прокручивается вбок."""
-    longest = max(len(line) for text in reasons for line in text.split("\n"))
-    width = longest * LETTER_WIDTH
+    width = int(reasons.str.len().max()) * LETTER_WIDTH
     return st.column_config.TextColumn(title, width=width)
 
 
-def number_reasons(text):
-    """Таблица не показывает переводы строк, поэтому причины нумеруются."""
-    reasons = text.split("\n")
-    if len(reasons) == 1:
-        return text
-    return "   ".join(
-        "{}) {}".format(number, reason) for number, reason in enumerate(reasons, start=1)
-    )
+def reasons_html(text):
+    """Каждая причина на своей строке, между причинами линия."""
+    lines = []
+    for number, reason in enumerate(text.split("\n")):
+        border = "" if number == 0 else "border-top: 1px solid rgba(128, 128, 128, 0.35);"
+        # Номера счетов приходят из чужого файла, поэтому текст экранируется.
+        lines.append(
+            '<div style="padding: 6px 0; {}">{}</div>'.format(border, escape(reason))
+        )
+    return "".join(lines)
+
+
+def show_risk_row(row, is_transfer):
+    with st.container(border=True):
+        score, subject, money, reasons = st.columns([1.1, 2, 1.8, 6])
+        score.markdown(
+            ":{}[**{}**]  \n{}".format(LEVEL_COLORS[row.level], row.risk_score, row.level)
+        )
+        if is_transfer:
+            subject.text(
+                "{}\n{} → {}".format(
+                    row.transaction_id, row.sender_account, row.receiver_account
+                )
+            )
+            money.text(
+                "{}\n{}".format(
+                    format_money(row.amount), row.timestamp.strftime("%d.%m.%Y %H:%M")
+                )
+            )
+        else:
+            subject.text(row.account)
+            money.text(
+                "получил {}\nотправил {}".format(
+                    format_money(row.received), format_money(row.sent)
+                )
+            )
+        reasons.html(reasons_html(row.reasons))
 
 
 def show_risks(transactions, findings):
@@ -99,43 +129,41 @@ def show_risks(transactions, findings):
         "владелец счёта с высоким риском сам может быть жертвой."
     )
 
-    subject = st.radio("Что показать", ["Операции", "Счета"], horizontal=True)
+    subject = st.radio(
+        "Что показать",
+        ["Операции", "Счета"],
+        captions=[
+            "один перевод: кто, кому и сколько отправил",
+            "участник: все его переводы вместе",
+        ],
+        horizontal=True,
+    )
     levels = st.multiselect(
         "Уровень риска",
         ["высокий", "средний", "низкий"],
         default=["высокий", "средний"],
         placeholder="Выберите уровень",
     )
-    table = scored if subject == "Операции" else accounts
+    is_transfer = subject == "Операции"
+    table = scored if is_transfer else accounts
     table = table[table["level"].isin(levels)]
     if table.empty:
         st.info("Нет записей с таким уровнем риска.")
         return
-    money = {
-        "amount": "Сумма, ₸",
-        "sent": "Отправлено, ₸",
-        "received": "Получено, ₸",
-    }
-    config = {
-        "transaction_id": st.column_config.TextColumn("Операция", pinned=True),
-        "account": st.column_config.TextColumn("Счёт", pinned=True),
-        "risk_score": st.column_config.NumberColumn("Риск, 0–100", format="%d"),
-        "level": "Уровень",
-        "reasons": reason_column("Почему", table["reasons"]),
-        "timestamp": st.column_config.DatetimeColumn(
-            "Дата и время", format="DD.MM.YYYY HH:mm"
-        ),
-        "sender_account": "Отправитель",
-        "receiver_account": "Получатель",
-    }
-    for name, title in money.items():
-        config[name] = st.column_config.NumberColumn(title, format="localized")
-    # Причины длинные, поэтому они стоят последними.
-    order = [name for name in table.columns if name != "reasons"] + ["reasons"]
-    table = table[order].assign(reasons=table["reasons"].map(number_reasons))
-    st.dataframe(
-        table, hide_index=True, column_config=config, row_height=THREE_LINES
-    )
+
+    pages = ceil(len(table) / ROWS_PER_PAGE)
+    page = 1
+    if pages > 1:
+        # Ключ зависит от фильтра: новый выбор снова начинается с первой страницы.
+        page = st.number_input(
+            "Страница, всего {}".format(pages),
+            min_value=1,
+            max_value=pages,
+            key="page {} {}".format(subject, " ".join(levels)),
+        )
+    start = (page - 1) * ROWS_PER_PAGE
+    for row in table.iloc[start : start + ROWS_PER_PAGE].itertuples(index=False):
+        show_risk_row(row, is_transfer)
 
 
 def show_findings(transactions, findings):
@@ -146,9 +174,13 @@ def show_findings(transactions, findings):
     for finding in findings:
         marked.update(finding.reasons)
     st.write(
-        "Правила отметили операций: {} из {}. Это повод проверить, а не обвинение.".format(
+        "Правила отметили операций: {} из {}.".format(
             format_number(len(marked)), format_number(len(transactions))
         )
+    )
+    st.write(
+        "Суммы, время и счета взяты из файла. Название схемы и слова вроде "
+        "«похож на магазин» — предположение системы, его проверяет аналитик."
     )
 
     found_names = [
