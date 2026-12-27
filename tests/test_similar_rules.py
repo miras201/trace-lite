@@ -2,10 +2,10 @@
 
 import pytest
 
-from check_quality import check
 from tests.test_rules import make
 from trace_lite.cities import shortest_trip
 from trace_lite.groups import find_groups
+from trace_lite.quality import check
 from trace_lite.rules import PEACEFUL, SIMILAR
 from trace_lite.scoring import HIGH, score_file
 from trace_lite.search import find_all
@@ -103,9 +103,9 @@ def test_trip_time_depends_on_distance():
 @pytest.mark.parametrize("name", ["hard_1", "hard_2"])
 def test_quality_on_hidden_schemes(name):
     """Границы чуть ниже измеренного: тест ловит ухудшение правил."""
-    found, correct, _ = check(name)
-    assert found >= 0.9
-    assert correct >= 0.8
+    quality = check(name)
+    assert quality.recall >= 0.9
+    assert quality.precision >= 0.8
 
 
 def test_group_story_tells_scheme_instead_of_separate_transfers():

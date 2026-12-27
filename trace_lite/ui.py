@@ -25,7 +25,7 @@ def reasons_html(text):
 LEVEL_TEXT_COLORS = {"высокий": "#C62F3B", "средний": "#B45309", "низкий": "#64748B"}
 
 
-def card_html(row, subject, money, labels, calm):
+def card_html(row, subject, money, labels=(), calm=""):
     """Карточка риска одним блоком: так страница рисуется быстрее.
 
     calm: подпись, которая не требует внимания, она серая, остальные красные.

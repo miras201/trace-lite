@@ -7,11 +7,13 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from trace_lite import VERSION
 from trace_lite.graph_screen import show_graph
 from trace_lite.groups import find_groups
 from trace_lite.groups_screen import show_groups
 from trace_lite.loader import LoadError, load_transactions, summarize
 from trace_lite.notes import note_button, show_notes_panel
+from trace_lite.quality_screen import show_quality
 from trace_lite.reviews import (
     ORDINARY,
     account_labels,
@@ -31,7 +33,7 @@ DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
-SCREENS = ["Данные", "Риски", "Группы", "Находки"]
+SCREENS = ["Данные", "Риски", "Группы", "Находки", "Качество"]
 LEVELS = ["высокий", "средний", "низкий"]
 
 
@@ -420,6 +422,7 @@ def main():
     apply_styles()
     st.title("TRACE Lite")
     st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
+    st.caption("Версия {}".format(VERSION))
 
     show_notes_panel()
     note_button("Верх страницы → заголовок и загрузка файла")
@@ -454,6 +457,8 @@ def main():
         screen = "Группы {}".format(st.session_state["group"])
     elif screen == "Находки":
         show_findings(transactions, findings)
+    elif screen == "Качество":
+        show_quality()
     else:
         show_data(result)
     scroll_to_top_on_new_screen(screen)
