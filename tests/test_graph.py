@@ -12,9 +12,10 @@ from trace_lite.graph import (
     scheme_roles,
 )
 from trace_lite.graph_figure import draw_graph
-from trace_lite.rules import RULE_NAMES, find_all
+from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import SCENARIOS
 from trace_lite.scoring import score_file
+from trace_lite.search import find_all
 
 
 def rows_of(transactions, finding):

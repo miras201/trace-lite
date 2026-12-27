@@ -17,7 +17,13 @@ from collections import defaultdict
 
 import pandas as pd
 
-from trace_lite.rules import LARGE_RATIO, NIGHT_END_HOUR, find_all
+from trace_lite.rules import (
+    LARGE_RATIO,
+    NIGHT_END_HOUR,
+    PEACEFUL,
+    SIMILAR,
+)
+from trace_lite.search import find_all
 from trace_lite.text import format_money
 
 HIGH = 70
@@ -34,11 +40,17 @@ RULE_WEIGHTS = {
     "night_series": 80,
     "two_cities": 80,
     "below_limit": 75,
+    "fan_out": 70,
     "unusual_amount": 70,
     "transit": 60,
     "new_account": 45,
     "large_familiar": 45,
 }
+
+# Схема растянута или замаскирована: проверить стоит, но уверенности меньше.
+SIMILAR_WEIGHT = 70
+# Деньги ушли в магазин или суммы мелкие: только повод обратить внимание.
+PEACEFUL_WEIGHT = 45
 
 WEAK_AMOUNT = 20
 WEAK_NIGHT = 10
@@ -56,6 +68,15 @@ def level_of(score):
     return "низкий"
 
 
+def weight_of(finding):
+    weight = RULE_WEIGHTS[finding.rule]
+    if finding.match == SIMILAR:
+        return min(weight, SIMILAR_WEIGHT)
+    if finding.match == PEACEFUL:
+        return min(weight, PEACEFUL_WEIGHT)
+    return weight
+
+
 def score_file(transactions):
     """Возвращает таблицы с оценками операций и счетов, рисковые сверху."""
     findings = find_all(transactions)
@@ -68,7 +89,7 @@ def score_transactions(transactions, findings):
     signs = defaultdict(dict)
     for finding in findings:
         for transaction_id, reason in finding.reasons.items():
-            signs[transaction_id].setdefault(finding.rule, reason)
+            _add_sign(signs[transaction_id], finding, reason)
 
     large_amount = transactions["amount"].median() * LARGE_RATIO
     rows = []
@@ -96,7 +117,7 @@ def score_accounts(transactions, findings):
     signs = defaultdict(dict)
     for finding in findings:
         for account in finding.accounts:
-            signs[account].setdefault(finding.rule, finding.account_reason())
+            _add_sign(signs[account], finding, finding.account_reason())
 
     sent = transactions.groupby("sender_account")["amount"].sum()
     received = transactions.groupby("receiver_account")["amount"].sum()
@@ -125,10 +146,21 @@ def results_csv(scored):
     return table.to_csv(index=False, lineterminator="\n")
 
 
-def _combine(reasons_by_rule):
-    rules = sorted(reasons_by_rule, key=RULE_WEIGHTS.get, reverse=True)
-    score = RULE_WEIGHTS[rules[0]] + CONFIRMATION * (len(rules) - 1)
-    reasons = [reasons_by_rule[rule] for rule in rules[:MAX_REASONS]]
+def _add_sign(signs, finding, reason):
+    """У каждого правила остаётся одна причина, самая сильная."""
+    weight = weight_of(finding)
+    if finding.rule not in signs or signs[finding.rule][0] < weight:
+        signs[finding.rule] = (weight, reason)
+
+
+def _combine(signs):
+    # При равном весе первой идёт причина о целой схеме, а не об одной сумме.
+    order = sorted(
+        signs, key=lambda rule: (signs[rule][0], RULE_WEIGHTS[rule]), reverse=True
+    )
+    strongest = [signs[rule] for rule in order]
+    score = strongest[0][0] + CONFIRMATION * (len(strongest) - 1)
+    reasons = [reason for _, reason in strongest[:MAX_REASONS]]
     return min(score, MAX_SCORE), reasons
 
 

@@ -2,8 +2,8 @@ from tests.test_rules import CHAIN, make
 from trace_lite.graph import account_schemes, place_group, place_scheme
 from trace_lite.groups import entered_amount, find_groups
 from trace_lite.report import build_report
-from trace_lite.rules import find_all
 from trace_lite.scoring import score_file
+from trace_lite.search import find_all
 
 
 def second_chain():

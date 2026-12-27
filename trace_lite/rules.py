@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from statistics import median
 
+from trace_lite.cities import shortest_trip
 from trace_lite.loader import NOT_SPECIFIED
 from trace_lite.text import format_duration, format_money, plural
 
@@ -52,7 +53,11 @@ NEW_ACCOUNT_WINDOW = timedelta(hours=24)
 # Карту или банкомат нельзя использовать в двух городах сразу.
 # Перевод с телефона можно сделать откуда угодно, поэтому он не учитывается.
 PHYSICAL_CHANNELS = {"card", "atm"}
-TWO_CITIES_WINDOW = timedelta(hours=2)
+
+# Насколько точно операции совпали со схемой, от этого зависит вес.
+EXACT = "точно"
+SIMILAR = "похоже"  # схема растянута или замаскирована
+PEACEFUL = "есть мирное объяснение"
 
 RULE_NAMES = {
     "unusual_amount": "Необычно крупная сумма новому получателю",
@@ -66,6 +71,7 @@ RULE_NAMES = {
     "cycle": "Деньги вернулись по кругу",
     "two_cities": "Карта в двух городах",
     "split_merge": "Разделили и собрали снова",
+    "fan_out": "Получил и раздал разным людям",
 }
 
 
@@ -75,6 +81,7 @@ class Finding:
     accounts: list
     reasons: dict  # номер операции -> причина простыми словами
     summary: str = ""  # причина для счёта, если она звучит иначе
+    match: str = EXACT
 
     def account_reason(self):
         return self.summary or next(iter(self.reasons.values()))
@@ -112,14 +119,6 @@ class Ledger:
         ]
 
 
-def find_all(transactions):
-    ledger = Ledger(transactions)
-    findings = []
-    for rule in ALL_RULES:
-        findings.extend(rule(ledger))
-    return findings
-
-
 def find_unusual_amounts(ledger):
     """Крупная для счёта сумма. Если есть мирное объяснение, правило слабее.
 
@@ -155,6 +154,9 @@ def find_unusual_amounts(ledger):
                 elif row.receiver_account in known:
                     rule = "large_familiar"
                     reason += ", но получатель уже знаком"
+                elif _spent_in_shop(ledger, _passed_on(ledger, row, HOP_WINDOW)):
+                    rule = "large_familiar"
+                    reason += ", но получатель потратил их в магазине"
                 else:
                     rule = "unusual_amount"
                     reason += ", получатель новый"
@@ -166,23 +168,29 @@ def find_night_series(ledger):
     findings = []
     for account, rows in ledger.sent.items():
         night = [row for row in rows if row.timestamp.hour < NIGHT_END_HOUR]
-        for series in _groups_within(night, NIGHT_SERIES_WINDOW):
+        for series in groups_within(night, NIGHT_SERIES_WINDOW):
             receivers = {row.receiver_account for row in series}
             if len(receivers) < NIGHT_SERIES_COUNT:
                 continue
+            match, note = EXACT, ""
+            total = sum(row.amount for row in series)
+            if total < ledger.large_amount or _spent_in_shop(ledger, series):
+                match, note = PEACEFUL, ", но это мелкие суммы или покупки"
+            duration = format_duration(series[-1].timestamp - series[0].timestamp)
             reasons = {}
             for row in series:
                 reasons[row.transaction_id] = (
-                    "перевод ночью в {}, один из {} подряд разным получателям за {}"
-                ).format(
-                    row.timestamp.strftime("%H:%M"),
-                    len(series),
-                    format_duration(series[-1].timestamp - series[0].timestamp),
-                )
-            summary = "{} переводов ночью подряд разным получателям за {}".format(
-                len(series), format_duration(series[-1].timestamp - series[0].timestamp)
+                    "перевод ночью в {}, один из {} подряд разным получателям за {}{}"
+                ).format(row.timestamp.strftime("%H:%M"), len(series), duration, note)
+            summary = "{} {} ночью подряд разным получателям за {}{}".format(
+                len(series),
+                plural(len(series), "перевод", "перевода", "переводов"),
+                duration,
+                note,
             )
-            findings.append(Finding("night_series", [account], reasons, summary))
+            findings.append(
+                Finding("night_series", [account], reasons, summary, match)
+            )
     return findings
 
 
@@ -202,8 +210,12 @@ def find_transit(ledger):
             format_duration(outgoing[-1].timestamp - incoming.timestamp),
             100 * total / incoming.amount,
         )
+        match = EXACT
+        if _spent_in_shop(ledger, outgoing):
+            match = PEACEFUL
+            reason += ", но в магазин"
         reasons = {row.transaction_id: reason for row in [incoming] + outgoing}
-        findings.append(Finding("transit", [account], reasons))
+        findings.append(Finding("transit", [account], reasons, match=match))
     return findings
 
 
@@ -269,9 +281,13 @@ def find_collectors(ledger):
                 len(senders),
                 100 * outgoing.amount / total,
             )
+            match = EXACT
+            if _spent_in_shop(ledger, [outgoing]):
+                match = PEACEFUL
+                reason += ", но в магазин: похоже на общую покупку"
             reasons = {row.transaction_id: reason for row in incoming + [outgoing]}
             accounts = [account, outgoing.receiver_account]
-            findings.append(Finding("collector", accounts, reasons))
+            findings.append(Finding("collector", accounts, reasons, match=match))
     return findings
 
 
@@ -284,23 +300,29 @@ def find_below_limit(ledger):
 
     findings = []
     for (sender, receiver, limit), rows in pairs.items():
-        for series in _groups_within(rows, SPLIT_WINDOW):
+        for series in groups_within(rows, SPLIT_WINDOW):
             if len(series) < SPLIT_COUNT:
                 continue
+            match, note = EXACT, ""
+            if ledger.looks_like_shop(receiver):
+                match, note = PEACEFUL, ", но получатель похож на магазин"
             reasons = {}
             for row in series:
                 reasons[row.transaction_id] = (
-                    "{} чуть ниже порога {}, таких переводов одному получателю: {}"
-                ).format(format_money(row.amount), format_money(limit), len(series))
-            summary = "{} {} {} → {} чуть ниже порога {} за сутки".format(
+                    "{} чуть ниже порога {}, таких переводов одному получателю: {}{}"
+                ).format(
+                    format_money(row.amount), format_money(limit), len(series), note
+                )
+            summary = "{} {} {} → {} чуть ниже порога {} за сутки{}".format(
                 len(series),
                 plural(len(series), "перевод", "перевода", "переводов"),
                 sender,
                 receiver,
                 format_money(limit),
+                note,
             )
             findings.append(
-                Finding("below_limit", [sender, receiver], reasons, summary)
+                Finding("below_limit", [sender, receiver], reasons, summary, match)
             )
     return findings
 
@@ -341,7 +363,9 @@ def find_two_cities(ledger):
         visits = Counter(row.city for row in rows)
         for earlier, later in zip(physical, physical[1:]):
             gap = later.timestamp - earlier.timestamp
-            if earlier.city == later.city or gap > TWO_CITIES_WINDOW:
+            if earlier.city == later.city:
+                continue
+            if gap > shortest_trip(earlier.city, later.city):
                 continue
             # Подозрительна операция в городе, где счёт бывает реже.
             if visits[earlier.city] < visits[later.city]:
@@ -375,7 +399,7 @@ def find_split_merge(ledger):
 
 def _describe_split(source, target, passed_by):
     findings = []
-    for series in _groups_within([row for row, _ in passed_by], HOP_WINDOW):
+    for series in groups_within([row for row, _ in passed_by], HOP_WINDOW):
         series_ids = {row.transaction_id for row in series}
         middle = sorted({row.receiver_account for row in series})
         if len(middle) < 2:
@@ -408,7 +432,7 @@ ALL_RULES = [
 ]
 
 
-def _groups_within(rows, window):
+def groups_within(rows, window):
     """Делит операции на группы: от первой до последней не больше window."""
     groups = []
     for row in rows:
@@ -417,6 +441,12 @@ def _groups_within(rows, window):
         else:
             groups.append([row])
     return groups
+
+
+def _spent_in_shop(ledger, rows):
+    return bool(rows) and all(
+        ledger.looks_like_shop(row.receiver_account) for row in rows
+    )
 
 
 def _passed_on(ledger, incoming, window):

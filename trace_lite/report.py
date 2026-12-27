@@ -9,7 +9,7 @@ from fpdf import FPDF
 
 from trace_lite.graph import place_scheme, scheme_roles
 from trace_lite.rules import RULE_NAMES
-from trace_lite.scenarios import SCENARIOS
+from trace_lite.scenarios import scenario_of
 from trace_lite.text import format_money, keep_numbers_whole
 
 FONTS = Path(__file__).parent / "fonts"
@@ -123,7 +123,7 @@ def _add_scheme(pdf, account, scheme, transfers, accounts):
         rows,
         (22, 34, 28, 28, 30),
     )
-    story, checks = SCENARIOS[scheme.rule]
+    story, checks = scenario_of(scheme)
     pdf.title_line("Возможный сценарий")
     pdf.bullets(story)
     pdf.title_line("Что проверить")

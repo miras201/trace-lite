@@ -10,7 +10,7 @@ from math import cos, pi, sin
 import networkx as nx
 
 from trace_lite.rules import SHOP_SENDERS
-from trace_lite.scoring import RULE_WEIGHTS
+from trace_lite.scoring import weight_of
 
 MAX_NEIGHBOURS = 30
 PER_ROW = 10
@@ -56,7 +56,7 @@ def account_schemes(findings, transactions, account):
         chosen,
         key=lambda finding: (
             account in finding.accounts,
-            RULE_WEIGHTS[finding.rule],
+            weight_of(finding),
             len(finding.reasons),
         ),
         reverse=True,
@@ -81,15 +81,17 @@ def scheme_roles(finding):
         roles = {account: "участник круга" for account in accounts}
         roles[accounts[0]] = "начало и конец круга"
     elif finding.rule == "collector":
+        roles = {account: "получил собранное" for account in accounts[1:]}
         roles[accounts[0]] = "сборщик"
-        roles[accounts[1]] = "получил собранное"
     elif finding.rule == "transit":
         roles[accounts[0]] = "транзитный счёт"
     elif finding.rule == "night_series":
         roles[accounts[0]] = "ночная серия"
     elif finding.rule == "below_limit":
+        roles = {account: "получает части" for account in accounts[1:]}
         roles[accounts[0]] = "дробит сумму"
-        roles[accounts[1]] = "получает части"
+    elif finding.rule == "fan_out":
+        roles[accounts[0]] = "раздал деньги"
     return roles
 
 

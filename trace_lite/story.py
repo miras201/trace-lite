@@ -22,16 +22,27 @@ def _lasted(transfers):
     return format_duration(transfers[-1].timestamp - transfers[0].timestamp)
 
 
+def _first_step(finding, transfers):
+    """Сумма первого шага: он может состоять из нескольких переводов."""
+    source = finding.accounts[0]
+    return _total([row for row in transfers if row.sender_account == source])
+
+
+def _last_step(finding, transfers):
+    target = finding.accounts[-1]
+    return _total([row for row in transfers if row.receiver_account == target])
+
+
 def _chain(finding, transfers):
     middle = len(finding.accounts) - 2
     return "{}: {} за {} прошли через {} {}. Последний, {}, получил {}.".format(
         _day(transfers[0]),
-        format_money(transfers[0].amount),
+        _first_step(finding, transfers),
         _lasted(transfers),
         middle,
         plural(middle, "счёт", "счёта", "счетов"),
         finding.accounts[-1],
-        format_money(transfers[-1].amount),
+        _last_step(finding, transfers),
     )
 
 
@@ -39,9 +50,9 @@ def _cycle(finding, transfers):
     return "{}: {} отправил {}, и за {} к нему по кругу вернулись {}.".format(
         _day(transfers[0]),
         finding.accounts[0],
-        format_money(transfers[0].amount),
+        _first_step(finding, transfers),
         _lasted(transfers),
-        format_money(transfers[-1].amount),
+        _last_step(finding, transfers),
     )
 
 
@@ -64,6 +75,12 @@ def _collector(finding, transfers):
     incoming = [row for row in transfers if row.receiver_account == account]
     outgoing = [row for row in transfers if row.sender_account == account]
     senders = len({row.sender_account for row in incoming})
+    receivers = sorted({row.receiver_account for row in outgoing})
+    target = receivers[0]
+    if len(receivers) > 1:
+        target = "{} {}".format(
+            len(receivers), plural(len(receivers), "счёт", "счёта", "счетов")
+        )
     return "{}–{}: {} собрал {} от {} {} и отправил {} на {}.".format(
         _day(transfers[0]),
         _day(transfers[-1]),
@@ -72,7 +89,7 @@ def _collector(finding, transfers):
         senders,
         plural(senders, "отправителя", "отправителей", "отправителей"),
         _total(outgoing),
-        outgoing[-1].receiver_account,
+        target,
     )
 
 
@@ -88,10 +105,13 @@ def _night_series(finding, transfers):
 
 
 def _below_limit(finding, transfers):
-    return "{}: {} отправил на {} {} {} чуть ниже круглой суммы, всего {}.".format(
+    target = "на разные счета"
+    if len(finding.accounts) == 2:
+        target = "на {}".format(finding.accounts[1])
+    return "{}: {} отправил {} {} {} чуть ниже круглой суммы, всего {}.".format(
         _day(transfers[0]),
         finding.accounts[0],
-        finding.accounts[1],
+        target,
         len(transfers),
         plural(len(transfers), "перевод", "перевода", "переводов"),
         _total(transfers),
@@ -128,6 +148,22 @@ def _transit(finding, transfers):
     )
 
 
+def _fan_out(finding, transfers):
+    account = finding.accounts[0]
+    incoming = [row for row in transfers if row.receiver_account == account]
+    outgoing = [row for row in transfers if row.sender_account == account]
+    receivers = len({row.receiver_account for row in outgoing})
+    return "{}: {} получил {} и за {} раздал {} на {} {}.".format(
+        _day(transfers[0]),
+        account,
+        _total(incoming),
+        _lasted(transfers),
+        _total(outgoing),
+        receivers,
+        plural(receivers, "счёт", "счёта", "счетов"),
+    )
+
+
 def _other(finding, transfers):
     return "{}: {}, счёт {}, {}.".format(
         _day(transfers[0]),
@@ -147,4 +183,5 @@ STORIES = {
     "two_cities": _two_cities,
     "unusual_amount": _unusual_amount,
     "transit": _transit,
+    "fan_out": _fan_out,
 }
