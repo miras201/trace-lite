@@ -71,6 +71,16 @@ def test_unusual_amount():
     assert marked([("12:00", "S1", "Z", 60000)], "unusual_amount") == set()
 
 
+def test_large_payment_with_ordinary_explanation_is_weaker():
+    to_shop = [("1{}:00".format(n % 10), "P{}".format(n), "MALL", 9000) for n in range(10)]
+    to_shop.append(("20:00", "S1", "MALL", 150000))
+    familiar = [("11:00", "S1", "Z", 9000), ("20:00", "S1", "Z", 150000)]
+    no_history = [("12:00", "LONE", "Z", 150000)]
+    for rows in (to_shop, familiar, no_history):
+        assert marked(rows, "unusual_amount") == set()
+        assert len(marked(rows, "large_familiar")) == 1
+
+
 def test_night_series():
     night = [("03:0{}".format(n), "A", "B{}".format(n), 20000) for n in range(4)]
     day = [("13:0{}".format(n), "A", "B{}".format(n), 20000) for n in range(4)]
