@@ -12,16 +12,20 @@ from trace_lite.groups import find_groups
 from trace_lite.groups_screen import show_groups
 from trace_lite.loader import LoadError, load_transactions, summarize
 from trace_lite.notes import note_button, show_notes_panel
+from trace_lite.reviews import (
+    ORDINARY,
+    account_labels,
+    has_review,
+    open_review,
+    review_csv,
+    toggle_accounts,
+    toggle_transfer,
+)
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
-from trace_lite.ui import (
-    apply_styles,
-    card_html,
-    scroll_to_top_on_new_screen,
-    toggle_mark,
-)
+from trace_lite.ui import apply_styles, card_html, scroll_to_top_on_new_screen
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
@@ -32,12 +36,13 @@ LEVELS = ["высокий", "средний", "низкий"]
 
 
 def read_source():
+    """Возвращает имя файла и его содержимое."""
     uploaded = st.file_uploader("CSV-файл с транзакциями", type=["csv"])
     if uploaded is not None:
-        return uploaded.getvalue()
+        return uploaded.name, uploaded.getvalue()
     if st.toggle("Показать демо-файл"):
-        return DEMO_FILE.read_bytes()
-    return None
+        return DEMO_FILE.name, DEMO_FILE.read_bytes()
+    return None, None
 
 
 def show_data(result):
@@ -121,7 +126,7 @@ def choose_page(page_key, pages):
     page = min(max(st.session_state.setdefault(page_key, 1), 1), pages)
     if pages == 1:
         return page
-    back, label, forward, _ = st.columns([1, 2, 1, 10], vertical_alignment="center")
+    back, label, forward, _ = st.columns([1, 2.6, 1, 9.4], vertical_alignment="center")
     back.button(
         ":material/chevron_left:",
         key="back",
@@ -144,18 +149,29 @@ def choose_page(page_key, pages):
     return page
 
 
-def marked_names(row, is_transfer):
-    """Что в карточке уже отмечено: сама операция, её счета или счёт."""
-    accounts = st.session_state["marked_accounts"]
+def review_labels(row, is_transfer):
+    """Подписи в карточке: отметки и итоги проверки операции и её счетов."""
+    labels = account_labels()
     if not is_transfer:
-        return ["Отмечен"] if row.account in accounts else []
+        return [labels[row.account].capitalize()] if row.account in labels else []
     names = []
     if row.transaction_id in st.session_state["marked_transfers"]:
         names.append("Операция отмечена")
     for account in dict.fromkeys([row.sender_account, row.receiver_account]):
-        if account in accounts:
-            names.append("{} отмечен".format(account))
+        if account in labels:
+            names.append("{}: {}".format(account, labels[account]))
     return names
+
+
+def is_marked(row, is_transfer):
+    accounts = st.session_state["marked_accounts"]
+    if not is_transfer:
+        return row.account in accounts
+    return (
+        row.transaction_id in st.session_state["marked_transfers"]
+        or row.sender_account in accounts
+        or row.receiver_account in accounts
+    )
 
 
 def show_risk_row(row, is_transfer, account_scores):
@@ -169,7 +185,8 @@ def show_risk_row(row, is_transfer, account_scores):
             "{} → {}".format(row.sender_account, row.receiver_account),
         ]
         money = [format_money(row.amount), row.timestamp.strftime("%d.%m.%Y %H:%M")]
-        kind = "marked_transfers"
+        chosen = row.transaction_id in st.session_state["marked_transfers"]
+        toggle, name = toggle_transfer, row.transaction_id
     else:
         account = row.account
         subject = [account]
@@ -177,14 +194,16 @@ def show_risk_row(row, is_transfer, account_scores):
             "получил {}".format(format_money(row.received)),
             "отправил {}".format(format_money(row.sent)),
         ]
-        kind = "marked_accounts"
+        chosen = account in st.session_state["marked_accounts"]
+        toggle, name = toggle_accounts, [account]
 
-    marks = marked_names(row, is_transfer)
+    labels = review_labels(row, is_transfer)
     # По ключу карточка получает класс CSS: отмеченные выделены красным.
-    card_key = "{} {}".format("marked card" if marks else "card", row[0])
+    style = "marked card" if is_marked(row, is_transfer) else "card"
+    card_key = "{} {}".format(style, row[0])
     with st.container(border=True, key=card_key):
         info, action = st.columns([9, 1.6])
-        info.html(card_html(row, subject, money, marks))
+        info.html(card_html(row, subject, money, labels, ORDINARY.lower()))
         opened = action.button(
             "Граф",
             key="open {}".format(row[0]),
@@ -193,10 +212,10 @@ def show_risk_row(row, is_transfer, account_scores):
             use_container_width=True,
         )
         action.button(
-            "Снять отметку" if row[0] in st.session_state[kind] else "Отметить",
+            "Снять отметку" if chosen else "Отметить",
             key="mark {}".format(row[0]),
-            on_click=toggle_mark,
-            args=(kind, row[0]),
+            on_click=toggle,
+            args=(name,),
             use_container_width=True,
         )
         note_button("Риски → карточка {}".format(row[0]), action)
@@ -206,22 +225,35 @@ def show_risk_row(row, is_transfer, account_scores):
 
 
 @st.fragment
-def show_risks(scored, accounts):
+def show_risks(scored, accounts, file_name):
     """Фрагмент: при листании обновляется только список, а не вся страница."""
     note_button("Риски → весь экран")
-    left, middle, checked, right = st.columns(4)
-    left.metric("Операций с высоким риском", int((scored["risk_score"] >= HIGH).sum()))
-    middle.metric("Счетов с высоким риском", int((accounts["risk_score"] >= HIGH).sum()))
+    left, middle, checked, done, right = st.columns([1, 1, 1, 1, 1.2])
+    left.metric("Операций 70+", int((scored["risk_score"] >= HIGH).sum()))
+    middle.metric("Счетов 70+", int((accounts["risk_score"] >= HIGH).sum()))
     checked.metric(
-        "Отмечено для проверки",
+        "Отмечено",
         len(st.session_state["marked_transfers"])
         + len(st.session_state["marked_accounts"]),
     )
+    done.metric("Есть итог", len(st.session_state["outcomes"]))
     right.download_button(
-        "Скачать results.csv", results_csv(scored), "results.csv", "text/csv"
+        "Скачать results.csv",
+        results_csv(scored),
+        "results.csv",
+        "text/csv",
+        use_container_width=True,
     )
+    if has_review():
+        right.download_button(
+            "Скачать итоги проверки",
+            review_csv(scored, accounts, file_name),
+            "review.csv",
+            "text/csv",
+            use_container_width=True,
+        )
     st.write(
-        "Оценка показывает, что проверить первым. Она не доказывает вину: "
+        "70+ означает высокий риск. Оценка показывает, что проверить первым. Она не доказывает вину: "
         "владелец счёта с высоким риском сам может быть жертвой."
     )
 
@@ -278,8 +310,8 @@ def ask_for_level():
 
 
 def choose_marked(table, is_transfer):
-    """Отмеченные операции или счета, если аналитик хочет видеть только их."""
-    accounts = st.session_state["marked_accounts"]
+    """Только то, с чем аналитик уже работал, если он этого хочет."""
+    accounts = set(account_labels())
     if is_transfer:
         chosen = table["transaction_id"].isin(st.session_state["marked_transfers"])
         chosen |= table["sender_account"].isin(accounts)
@@ -288,7 +320,10 @@ def choose_marked(table, is_transfer):
         chosen = table["account"].isin(accounts)
     if not chosen.any():
         return None
-    if st.checkbox("Показать только отмеченные", key="only marked {}".format(is_transfer)):
+    if st.checkbox(
+        "Показать только отмеченные и проверенные",
+        key="only marked {}".format(is_transfer),
+    ):
         return table[chosen]
     return None
 
@@ -362,16 +397,13 @@ def analyse(raw):
 
 
 def prepare_state(raw):
-    """Начальные значения. Новый файл сбрасывает отметки и выбранный счёт."""
+    """Начальные значения. У каждого файла свои отметки и выбранный счёт."""
     file_id = sha256(raw).hexdigest()
     if st.session_state.get("file_id") != file_id:
-        st.session_state["file_id"] = file_id
-        st.session_state["marked_accounts"] = set()
-        st.session_state["marked_transfers"] = set()
+        open_review(file_id)
         st.session_state.pop("account", None)
         st.session_state["graph_open"] = False
         st.session_state["group"] = None
-        st.session_state["comments"] = {}
     defaults = {
         "screen": SCREENS[0],
         "subject": "Операции",
@@ -391,7 +423,7 @@ def main():
 
     show_notes_panel()
     note_button("Верх страницы → заголовок и загрузка файла")
-    raw = read_source()
+    file_name, raw = read_source()
     if raw is None:
         st.info("Загрузите CSV-файл или включите демо-файл.")
         return
@@ -414,9 +446,9 @@ def main():
         back = "← Назад к группе" if screen == "Группы" else "← Назад к рискам"
         screen = "Граф"
         st.button(back, on_click=close_graph)
-        show_graph(transactions, findings, scored, accounts)
+        show_graph(transactions, findings, scored, accounts, file_name)
     elif screen == "Риски":
-        show_risks(scored, accounts)
+        show_risks(scored, accounts, file_name)
     elif screen == "Группы":
         show_groups(transactions, groups, accounts)
         screen = "Группы {}".format(st.session_state["group"])

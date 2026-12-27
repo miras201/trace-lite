@@ -1,7 +1,5 @@
 """Экран «Граф»: счёт, его схема, связи и что проверить."""
 
-import re
-
 import pandas as pd
 import streamlit as st
 
@@ -16,10 +14,17 @@ from trace_lite.graph import (
 from trace_lite.graph_figure import draw_graph
 from trace_lite.notes import note_button
 from trace_lite.report import build_report
+from trace_lite.reviews import (
+    OUTCOMES,
+    account_labels,
+    set_comment,
+    set_outcome,
+    toggle_accounts,
+)
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import scenario_of
-from trace_lite.text import format_duration, format_money
-from trace_lite.ui import LEVEL_COLORS, reasons_html, toggle_mark
+from trace_lite.text import format_duration, format_money, format_number
+from trace_lite.ui import LEVEL_COLORS, reasons_html, start_download
 
 CONTEXT = {
     "Только схема": 0,
@@ -37,7 +42,7 @@ def open_clicked_account(chart_key):
             return
 
 
-def show_graph(transactions, findings, scored, accounts):
+def show_graph(transactions, findings, scored, accounts, file_name):
     accounts = accounts.set_index("account")
     names = list(accounts.index)
     if st.session_state.get("account") not in accounts.index:
@@ -86,7 +91,9 @@ def show_graph(transactions, findings, scored, accounts):
     if scheme is not None:
         _show_path(transfers)
         _show_scenario(scheme)
-    _show_report(account, scheme, transfers, scored, accounts)
+    _show_outcome(account)
+    source = "{}, операций: {}".format(file_name, format_number(len(transactions)))
+    _show_report(account, scheme, transfers, scored, accounts, source)
 
 
 def _show_summary(account, row):
@@ -107,12 +114,17 @@ def _show_summary(account, row):
         reasons.html(reasons_html(row["reasons"]))
         action.button(
             "Снять отметку" if is_marked else "Отметить для проверки",
-            on_click=toggle_mark,
-            args=("marked_accounts", account),
+            on_click=toggle_accounts,
+            args=([account],),
             type="secondary" if is_marked else "primary",
         )
-        if is_marked:
-            action.markdown(":red-background[**Отмечен для проверки**]")
+        outcome = st.session_state["outcomes"].get(account)
+        if is_marked or outcome:
+            action.markdown(
+                ":{}-background[**{}**]".format(
+                    "red" if is_marked else "gray", outcome or "Отмечен для проверки"
+                )
+            )
         note_button("Граф → карточка счёта {}".format(account), action)
 
 
@@ -129,8 +141,8 @@ def _show_figure(transactions, accounts, account, scheme, context):
     scheme_positions = place_scheme(transfers, account)
     positions = place_neighbours(network, account, scheme_positions, near)
     roles = scheme_roles(scheme) if scheme else {}
-    for name in st.session_state["marked_accounts"]:
-        roles[name] = "<br>".join(filter(None, [roles.get(name), "отмечен"]))
+    for name, label in account_labels().items():
+        roles[name] = "<br>".join(filter(None, [roles.get(name), label]))
 
     figure = draw_graph(network, positions, account, transfers, roles, accounts, near)
     # В ключе нет числа шагов: рисунок обновляется на месте, страница не прыгает.
@@ -197,30 +209,40 @@ def _show_scenario(scheme):
     )
 
 
-def _show_report(account, scheme, transfers, scored, accounts):
-    st.subheader("Отчёт")
-    comments = st.session_state.setdefault("comments", {})
-    comments[account] = st.text_area(
+def _show_outcome(account):
+    st.subheader("Итог проверки")
+    outcome_key = "outcome {}".format(account)
+    # Итог меняется и кнопкой отметки, поэтому выбор каждый раз берём из него.
+    st.session_state[outcome_key] = st.session_state["outcomes"].get(account)
+    st.segmented_control(
+        "Что решил аналитик",
+        OUTCOMES,
+        key=outcome_key,
+        on_change=lambda: set_outcome(account, st.session_state[outcome_key]),
+    )
+    comment_key = "comment {}".format(account)
+    st.text_area(
         "Комментарий аналитика, попадёт в отчёт",
-        value=comments.get(account, ""),
-        key="comment {}".format(account),
+        value=st.session_state["comments"].get(account, ""),
+        key=comment_key,
+        on_change=lambda: set_comment(account, st.session_state[comment_key]),
     )
-    report = build_report(
-        account,
-        accounts.loc[account],
-        scheme,
-        transfers,
-        scored,
-        accounts,
-        account in st.session_state["marked_accounts"],
-        comments[account],
-    )
-    st.download_button(
-        "Скачать отчёт в PDF",
-        report,
-        file_name="report_{}.pdf".format(re.sub(r"[^\w-]", "_", account)),
-        mime="application/pdf",
-        type="primary",
-        on_click="ignore",
-    )
+    note_button("Граф → итог проверки")
+
+
+def _show_report(account, scheme, transfers, scored, accounts, source):
+    st.subheader("Отчёт")
+    if st.button("Скачать отчёт в PDF", type="primary"):
+        report = build_report(
+            account,
+            accounts.loc[account],
+            scheme,
+            transfers,
+            scored,
+            accounts,
+            account_labels().get(account, ""),
+            st.session_state["comments"].get(account, ""),
+            source,
+        )
+        start_download(report, "report_{}.pdf".format(account), "application/pdf")
     note_button("Граф → отчёт")

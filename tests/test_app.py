@@ -7,13 +7,17 @@ from streamlit.testing.v1 import AppTest
 APP = Path(__file__).parent.parent / "app.py"
 
 
+def open_demo():
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    return app.toggle[0].set_value(True).run()
+
+
 def click(app, label):
     [button for button in app.button if button.label == label][0].click().run()
 
 
 def test_analyst_path():
-    app = AppTest.from_file(str(APP), default_timeout=60).run()
-    app.toggle[0].set_value(True).run()
+    app = open_demo()
     assert [metric.value for metric in app.metric] == ["1 000", "205", "52 570 190"]
 
     app.session_state["screen"] = "Риски"
@@ -26,7 +30,7 @@ def test_analyst_path():
     assert app.session_state["marked_accounts"] == {account}
 
     click(app, "← Назад к рискам")
-    assert any("{} отмечен".format(account) in text.proto.body for text in app.get("html"))
+    assert any("{}: отмечен".format(account) in text.proto.body for text in app.get("html"))
     click(app, "Отметить")
     assert len(app.session_state["marked_transfers"]) == 1
 
@@ -36,8 +40,7 @@ def test_analyst_path():
 
 
 def test_page_stays_in_range_after_fast_clicks():
-    app = AppTest.from_file(str(APP), default_timeout=60).run()
-    app.toggle[0].set_value(True).run()
+    app = open_demo()
     app.session_state["screen"] = "Риски"
     app.run()
     app.session_state["page Операции высокий средний"] = -7
@@ -46,8 +49,7 @@ def test_page_stays_in_range_after_fast_clicks():
 
 
 def test_empty_level_filter_stays_empty_until_choice():
-    app = AppTest.from_file(str(APP), default_timeout=60).run()
-    app.toggle[0].set_value(True).run()
+    app = open_demo()
     app.session_state["screen"] = "Риски"
     app.run()
     app.multiselect[0].set_value([]).run()
@@ -58,8 +60,7 @@ def test_empty_level_filter_stays_empty_until_choice():
 
 
 def test_whole_group_can_be_marked_and_unmarked():
-    app = AppTest.from_file(str(APP), default_timeout=60).run()
-    app.toggle[0].set_value(True).run()
+    app = open_demo()
     app.session_state["screen"] = "Группы"
     app.run()
     click(app, "Отметить всю группу")

@@ -225,3 +225,6 @@ __marimo__/
 # Личные заметки команды
 notes.json
 notes.broken.json
+
+# Отметки, итоги и комментарии аналитика
+reviews/

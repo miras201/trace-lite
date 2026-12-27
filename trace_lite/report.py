@@ -7,7 +7,9 @@ from pathlib import Path
 
 from fpdf import FPDF
 
+from trace_lite import VERSION
 from trace_lite.graph import place_scheme, scheme_roles
+from trace_lite.reviews import MARKED
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import scenario_of
 from trace_lite.text import format_money, keep_numbers_whole
@@ -64,17 +66,21 @@ class Report(FPDF):
                     line.cell(value)
 
 
-def build_report(account, row, scheme, transfers, scored, accounts, marked, comment):
-    """row: оценка счёта, scored: оценки операций, accounts: оценки всех счетов."""
+def build_report(
+    account, row, scheme, transfers, scored, accounts, outcome, comment, source
+):
+    """row: оценка счёта, scored: оценки операций, accounts: оценки всех счетов.
+
+    outcome: отметка или итог проверки, source: имя файла и число операций.
+    """
     pdf = Report()
     pdf.add_page()
     pdf.set_font("DejaVu", "B", 18)
     pdf.set_text_color(*DARK)
     pdf.multi_cell(0, 9, "Отчёт по счёту {}".format(account), new_x="LMARGIN", new_y="NEXT")
     pdf.text_line(
-        "Создан {}. {}".format(
-            datetime.now().strftime("%d.%m.%Y %H:%M"),
-            "Аналитик отметил счёт для проверки." if marked else "Счёт пока не отмечен.",
+        "Создан {}. Файл {}. Версия правил {}.".format(
+            datetime.now().strftime("%d.%m.%Y %H:%M"), source, VERSION
         ),
         9,
         GRAY,
@@ -88,9 +94,13 @@ def build_report(account, row, scheme, transfers, scored, accounts, marked, comm
         )
     )
 
+    pdf.title_line("Итог проверки")
+    if outcome == MARKED:
+        pdf.text_line("Счёт отмечен для проверки, итога пока нет.")
+    else:
+        pdf.text_line("{}.".format(outcome.capitalize() or "Счёт ещё не проверен"))
     if comment.strip():
-        pdf.title_line("Комментарий аналитика")
-        pdf.text_line(comment.strip())
+        pdf.text_line("Комментарий аналитика: {}".format(comment.strip()))
 
     if scheme is not None:
         _add_scheme(pdf, account, scheme, transfers, accounts)

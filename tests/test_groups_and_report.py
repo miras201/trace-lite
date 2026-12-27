@@ -56,8 +56,9 @@ def test_report_is_built_for_every_account():
             list(chosen.itertuples(index=False)),
             scored,
             accounts,
-            True,
+            "не хватает данных",
             "Позвонить владельцу",
+            "demo.csv, операций: 65",
         )
         assert report.startswith(b"%PDF")
 
