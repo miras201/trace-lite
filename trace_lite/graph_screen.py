@@ -1,5 +1,7 @@
 """Экран «Граф»: счёт, его схема, связи и что проверить."""
 
+import re
+
 import pandas as pd
 import streamlit as st
 
@@ -13,6 +15,7 @@ from trace_lite.graph import (
 )
 from trace_lite.graph_figure import draw_graph
 from trace_lite.notes import note_button
+from trace_lite.report import build_report
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import SCENARIOS
 from trace_lite.text import format_duration, format_money
@@ -34,7 +37,7 @@ def open_clicked_account(chart_key):
             return
 
 
-def show_graph(transactions, findings, accounts):
+def show_graph(transactions, findings, scored, accounts):
     accounts = accounts.set_index("account")
     names = list(accounts.index)
     if st.session_state.get("account") not in accounts.index:
@@ -79,9 +82,11 @@ def show_graph(transactions, findings, accounts):
         horizontal=True,
     )
     _show_figure(transactions, accounts, account, scheme, context)
+    transfers = _scheme_transfers(transactions, scheme) if scheme else []
     if scheme is not None:
-        _show_path(_scheme_transfers(transactions, scheme))
+        _show_path(transfers)
         _show_scenario(scheme)
+    _show_report(account, scheme, transfers, scored, accounts)
 
 
 def _show_summary(account, row):
@@ -128,9 +133,8 @@ def _show_figure(transactions, accounts, account, scheme, context):
         roles[name] = "<br>".join(filter(None, [roles.get(name), "отмечен"]))
 
     figure = draw_graph(network, positions, account, transfers, roles, accounts, near)
-    chart_key = "graph {} {} {}".format(
-        account, steps, scheme.rule if scheme else "нет схемы"
-    )
+    # В ключе нет числа шагов: рисунок обновляется на месте, страница не прыгает.
+    chart_key = "graph {} {}".format(account, scheme.rule if scheme else "нет схемы")
     st.plotly_chart(
         figure,
         key=chart_key,
@@ -191,3 +195,32 @@ def _show_scenario(scheme):
         "Это предположение. Система видит только движение денег, "
         "решение принимает аналитик."
     )
+
+
+def _show_report(account, scheme, transfers, scored, accounts):
+    st.subheader("Отчёт")
+    comments = st.session_state.setdefault("comments", {})
+    comments[account] = st.text_area(
+        "Комментарий аналитика, попадёт в отчёт",
+        value=comments.get(account, ""),
+        key="comment {}".format(account),
+    )
+    report = build_report(
+        account,
+        accounts.loc[account],
+        scheme,
+        transfers,
+        scored,
+        accounts,
+        account in st.session_state["marked_accounts"],
+        comments[account],
+    )
+    st.download_button(
+        "Скачать отчёт в PDF",
+        report,
+        file_name="report_{}.pdf".format(re.sub(r"[^\w-]", "_", account)),
+        mime="application/pdf",
+        type="primary",
+        on_click="ignore",
+    )
+    note_button("Граф → отчёт")

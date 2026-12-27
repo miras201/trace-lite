@@ -16,10 +16,19 @@ NODE_SIZE = 46
 SMALL_NODE_SIZE = 34
 
 
-def draw_graph(network, positions, account, scheme_transfers, roles, accounts, near):
+def draw_graph(
+    network,
+    positions,
+    account,
+    scheme_transfers,
+    roles,
+    accounts,
+    near,
+    show_time=True,
+):
     """accounts: таблица оценок с индексом по номеру счёта, near: соседи и шаг."""
     figure = go.Figure()
-    in_scheme = {account}
+    in_scheme = set() if account is None else {account}
     pairs = {}
     for row in scheme_transfers:
         in_scheme.update((row.sender_account, row.receiver_account))
@@ -37,7 +46,9 @@ def draw_graph(network, positions, account, scheme_transfers, roles, accounts, n
     for (sender, receiver), transfers in pairs.items():
         if sender != receiver:
             _add_arrow(figure, positions, sender, receiver, SCHEME_LINE, 3)
-            _add_label(figure, positions, sender, receiver, transfers, in_scheme)
+            _add_label(
+                figure, positions, sender, receiver, transfers, in_scheme, show_time
+            )
 
     _add_edge_hints(figure, positions, hints)
     _add_nodes(figure, network, positions, account, in_scheme, roles, accounts)
@@ -116,10 +127,14 @@ def _add_other_links(figure, positions, links):
     )
 
 
-def _add_label(figure, positions, sender, receiver, transfers, in_scheme):
+def _add_label(
+    figure, positions, sender, receiver, transfers, in_scheme, show_time
+):
     start, end = positions[sender], positions[receiver]
     amount = format_money(sum(row.amount for row in transfers))
-    if len(transfers) == 1:
+    if not show_time:
+        text = amount
+    elif len(transfers) == 1:
         text = "{}<br>{}".format(amount, transfers[0].timestamp.strftime("%d.%m %H:%M"))
     else:
         text = "{}<br>переводов: {}".format(amount, len(transfers))
