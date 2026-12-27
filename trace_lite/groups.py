@@ -137,7 +137,12 @@ def _accounts(rows):
 
 
 def _strong_first(findings):
-    return sorted(findings, key=weight_of, reverse=True)
+    """При равном весе важнее та схема, которая объясняет больше операций."""
+    return sorted(
+        findings,
+        key=lambda item: (weight_of(item), len(item.reasons)),
+        reverse=True,
+    )
 
 
 def _tell_all(findings, ids, by_id):

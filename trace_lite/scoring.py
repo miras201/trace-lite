@@ -154,7 +154,11 @@ def _add_sign(signs, finding, reason):
 
 
 def _combine(signs):
-    strongest = sorted(signs.values(), key=lambda sign: sign[0], reverse=True)
+    # При равном весе первой идёт причина о целой схеме, а не об одной сумме.
+    order = sorted(
+        signs, key=lambda rule: (signs[rule][0], RULE_WEIGHTS[rule]), reverse=True
+    )
+    strongest = [signs[rule] for rule in order]
     score = strongest[0][0] + CONFIRMATION * (len(strongest) - 1)
     reasons = [reason for _, reason in strongest[:MAX_REASONS]]
     return min(score, MAX_SCORE), reasons
