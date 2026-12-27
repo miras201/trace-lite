@@ -5,6 +5,7 @@ import streamlit as st
 from trace_lite.graph import MAX_CIRCLE, build_network, place_group
 from trace_lite.graph_figure import draw_graph
 from trace_lite.notes import note_button
+from trace_lite.reviews import account_labels, toggle_accounts
 from trace_lite.text import format_money, keep_numbers_whole, plural
 
 
@@ -19,15 +20,6 @@ def close_group():
 def open_account(account):
     st.session_state["account"] = account
     st.session_state["graph_open"] = True
-
-
-def toggle_group(accounts):
-    """Отмечает все счета основной схемы, а если отмечены все, снимает отметки."""
-    marked = st.session_state["marked_accounts"]
-    if marked.issuperset(accounts):
-        marked.difference_update(accounts)
-    else:
-        marked.update(accounts)
 
 
 def open_group_account(chart_key):
@@ -91,7 +83,7 @@ def _mark_button(container, group, number):
     container.button(
         "Снять отметку" if _is_marked(group) else "Отметить всю группу",
         key="mark group {}".format(number),
-        on_click=toggle_group,
+        on_click=toggle_accounts,
         args=(group.accounts,),
         use_container_width=True,
     )
@@ -161,8 +153,8 @@ def _show_first_to_check(group, accounts):
 
 def _show_figure(transactions, group, number, accounts):
     roles = dict(group.roles)
-    for account in st.session_state["marked_accounts"]:
-        roles[account] = "<br>".join(filter(None, [roles.get(account), "отмечен"]))
+    for account, label in account_labels().items():
+        roles[account] = "<br>".join(filter(None, [roles.get(account), label]))
     transfers = list(group.transfers.itertuples(index=False))
     figure = draw_graph(
         build_network(transactions),

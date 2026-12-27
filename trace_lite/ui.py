@@ -1,6 +1,8 @@
 """Общие части экранов."""
 
+import re
 import time
+from base64 import b64encode
 from html import escape
 
 import streamlit as st
@@ -23,11 +25,15 @@ def reasons_html(text):
 LEVEL_TEXT_COLORS = {"высокий": "#C62F3B", "средний": "#B45309", "низкий": "#64748B"}
 
 
-def card_html(row, subject, money, marks):
-    """Карточка риска одним блоком: так страница рисуется быстрее."""
+def card_html(row, subject, money, labels, calm):
+    """Карточка риска одним блоком: так страница рисуется быстрее.
+
+    calm: подпись, которая не требует внимания, она серая, остальные красные.
+    """
+    badges = "".join(_badge_html(text, calm) for text in labels)
     columns = [
         (90, _score_html(row)),
-        (190, _lines_html(subject) + "".join(_mark_html(mark) for mark in marks)),
+        (190, _lines_html(subject) + badges),
         (180, _lines_html(money)),
     ]
     cells = [
@@ -52,11 +58,13 @@ def _lines_html(lines):
     return "<br>".join(escape(line) for line in lines)
 
 
-def _mark_html(text):
+def _badge_html(text, calm):
+    color = "#64748B" if text.lower().endswith(calm) else "#C62F3B"
     return (
-        '<div style="margin-top: 6px;"><span style="background: '
-        '#C62F3B; color: white; border-radius: 4px; padding: 2px 8px;">{}</span></div>'
-    ).format(escape(text))
+        '<div style="margin-top: 6px;"><span style="display: inline-block; '
+        'background: {}; color: white; line-height: 1.35; border-radius: 4px; '
+        'padding: 3px 8px;">{}</span></div>'
+    ).format(color, escape(text))
 
 
 # Отмеченные карточки выделены красным. Крестики Streamlit очень маленькие:
@@ -122,10 +130,37 @@ def scroll_to_top_on_new_screen(screen):
     )
 
 
-def toggle_mark(kind, name):
-    """kind: marked_accounts или marked_transfers."""
-    marked = st.session_state[kind]
-    if name in marked:
-        marked.remove(name)
-    else:
-        marked.add(name)
+START_DOWNLOAD = """
+<script>
+/* Streamlit может выполнить скрипт повторно, поэтому номер запоминается. */
+if (window.traceLiteDownload !== "{0}") {{
+    window.traceLiteDownload = "{0}";
+    const bytes = Uint8Array.from(atob("{1}"), (char) => char.charCodeAt(0));
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes], {{type: "{2}"}}));
+    link.download = "{3}";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}}
+</script>
+"""
+
+
+def start_download(data, name, mime):
+    """Отдаёт файл, собранный уже после нажатия.
+
+    Обычная кнопка скачивания берёт файл, готовый до нажатия, и в него
+    не попадает только что написанный текст. В имени файла допустимы
+    только буквы, цифры, точка, дефис и подчёркивание.
+    """
+    st.html(
+        START_DOWNLOAD.format(
+            time.time_ns(),
+            b64encode(data).decode("ascii"),
+            mime,
+            re.sub(r"[^\w.-]", "_", name),
+        ),
+        unsafe_allow_javascript=True,
+    )
