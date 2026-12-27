@@ -103,6 +103,15 @@ streamlit run app.py
 python make_results.py
 ```
 
+## Заметки для команды
+
+```bash
+streamlit run app.py -- --notes
+```
+
+У каждого блока появится кнопка «Заметка», а сбоку список всех заметок.
+Без `-- --notes` их нет.
+
 ## Структура
 
 | Путь | Что внутри |
@@ -117,6 +126,7 @@ python make_results.py
 | `trace_lite/scenarios.py` | возможные сценарии и что проверить |
 | `make_results.py` | создаёт `results.csv` |
 | `results.csv` | оценки всех 1000 операций демо-файла |
+| `trace_lite/notes.py` | заметки команды, выключены по умолчанию |
 | `trace_lite/ui.py` | общие части экранов |
 | `trace_lite/text.py` | вид чисел, сумм и времени |
 | `data/transactions.csv` | демо-файл организаторов, 1000 вымышленных операций |

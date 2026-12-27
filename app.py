@@ -9,6 +9,7 @@ import streamlit as st
 
 from trace_lite.graph_screen import show_graph
 from trace_lite.loader import LoadError, load_transactions, summarize
+from trace_lite.notes import note_button, show_notes_panel
 from trace_lite.rules import RULE_NAMES, find_all
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.text import format_money, format_number
@@ -31,6 +32,7 @@ def read_source():
 
 
 def show_data(result):
+    note_button("Данные")
     summary = summarize(result.transactions)
     left, middle, right = st.columns(3)
     left.metric("Транзакций", format_number(summary["transactions"]))
@@ -153,9 +155,11 @@ def show_risk_row(row, is_transfer, account_scores):
             on_click=open_graph,
             args=(account,),
         )
+        note_button("Риски → карточка {}".format(row[0]), action)
 
 
 def show_risks(scored, accounts):
+    note_button("Риски → весь экран")
     left, middle, right = st.columns([1, 1, 1])
     left.metric("Операций с высоким риском", int((scored["risk_score"] >= HIGH).sum()))
     middle.metric("Счетов с высоким риском", int((accounts["risk_score"] >= HIGH).sum()))
@@ -204,6 +208,7 @@ def show_risks(scored, accounts):
 
 
 def show_findings(transactions, findings):
+    note_button("Находки")
     if not findings:
         st.info("Правила не нашли в файле подозрительных схем.")
         return
@@ -282,6 +287,8 @@ def main():
     st.title("TRACE Lite")
     st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
 
+    note_button("Верх страницы → заголовок и загрузка файла")
+    show_notes_panel()
     raw = read_source()
     if raw is None:
         st.info("Загрузите CSV-файл или включите демо-файл.")

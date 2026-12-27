@@ -12,6 +12,7 @@ from trace_lite.graph import (
     scheme_roles,
 )
 from trace_lite.graph_figure import draw_graph
+from trace_lite.notes import note_button
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import SCENARIOS
 from trace_lite.text import format_duration, format_money
@@ -106,6 +107,7 @@ def _show_summary(account, row):
         )
         if is_marked:
             action.write("Отмечен для проверки")
+        note_button("Граф → карточка счёта {}".format(account), action)
 
 
 def _scheme_transfers(transactions, scheme):
@@ -135,6 +137,13 @@ def _show_figure(transactions, accounts, account, scheme, steps):
         theme=None,
         config={"displayModeBar": False, "scrollZoom": False},
     )
+    note_button(
+        "Граф → рисунок, счёт {}, {}, {}".format(
+            account,
+            RULE_NAMES[scheme.rule] if scheme else "без схемы",
+            st.session_state["context"].lower(),
+        )
+    )
     st.caption(
         "Число в узле: риск счёта. Красный: высокий, оранжевый: средний, серый: "
         "низкий. Чёрная рамка: выбранный счёт. Квадрат: похож на магазин. Красные "
@@ -149,6 +158,7 @@ def _show_figure(transactions, accounts, account, scheme, steps):
 
 def _show_path(transfers):
     st.subheader("Путь денег")
+    note_button("Граф → путь денег")
     rows = []
     previous = None
     for number, row in enumerate(transfers, start=1):
@@ -171,6 +181,7 @@ def _show_path(transfers):
 def _show_scenario(scheme):
     story, checks = SCENARIOS[scheme.rule]
     st.subheader("Возможный сценарий и что проверить")
+    note_button("Граф → сценарий: {}".format(RULE_NAMES[scheme.rule]))
     st.write(story)
     for check in checks:
         st.write("- " + check)
