@@ -270,7 +270,8 @@ def find_collectors(ledger):
                 100 * outgoing.amount / total,
             )
             reasons = {row.transaction_id: reason for row in incoming + [outgoing]}
-            findings.append(Finding("collector", [account], reasons))
+            accounts = [account, outgoing.receiver_account]
+            findings.append(Finding("collector", accounts, reasons))
     return findings
 
 

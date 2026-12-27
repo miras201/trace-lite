@@ -1,22 +1,24 @@
 """Интерфейс TRACE Lite. Запуск: streamlit run app.py"""
 
-from html import escape
+from hashlib import sha256
 from math import ceil
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
+from trace_lite.graph_screen import show_graph
 from trace_lite.loader import LoadError, load_transactions, summarize
 from trace_lite.rules import RULE_NAMES, find_all
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.text import format_money, format_number
+from trace_lite.ui import LEVEL_COLORS, reasons_html
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
-LEVEL_COLORS = {"высокий": "red", "средний": "orange", "низкий": "green"}
+SCREENS = ["Данные", "Риски", "Граф", "Находки"]
 
 
 def read_source():
@@ -75,25 +77,54 @@ def reason_column(title, reasons):
     return st.column_config.TextColumn(title, width=width)
 
 
-def reasons_html(text):
-    """Каждая причина на своей строке, между причинами линия."""
-    lines = []
-    for number, reason in enumerate(text.split("\n")):
-        border = "" if number == 0 else "border-top: 1px solid rgba(128, 128, 128, 0.35);"
-        # Номера счетов приходят из чужого файла, поэтому текст экранируется.
-        lines.append(
-            '<div style="padding: 6px 0; {}">{}</div>'.format(border, escape(reason))
-        )
-    return "".join(lines)
+def open_graph(account):
+    st.session_state["account"] = account
+    st.session_state["screen"] = "Граф"
 
 
-def show_risk_row(row, is_transfer):
+def change_page(page_key, step):
+    st.session_state[page_key] += step
+
+
+def choose_page(page_key, pages):
+    """Стрелки ‹ и › с номером страницы между ними."""
+    page = min(st.session_state.setdefault(page_key, 1), pages)
+    if pages == 1:
+        return page
+    back, label, forward, _ = st.columns([1, 1.6, 1, 12], vertical_alignment="center")
+    back.button(
+        ":material/chevron_left:",
+        key="back",
+        help="Предыдущая страница",
+        disabled=page == 1,
+        on_click=change_page,
+        args=(page_key, -1),
+        use_container_width=True,
+    )
+    label.write("Страница {} из {}".format(page, pages))
+    forward.button(
+        ":material/chevron_right:",
+        key="forward",
+        help="Следующая страница",
+        disabled=page == pages,
+        on_click=change_page,
+        args=(page_key, 1),
+        use_container_width=True,
+    )
+    return page
+
+
+def show_risk_row(row, is_transfer, account_scores):
     with st.container(border=True):
-        score, subject, money, reasons = st.columns([1.1, 2, 1.8, 6])
+        score, subject, money, reasons, action = st.columns([1.1, 2, 1.8, 5, 1.3])
         score.markdown(
             ":{}[**{}**]  \n{}".format(LEVEL_COLORS[row.level], row.risk_score, row.level)
         )
         if is_transfer:
+            # Из двух счетов открываем тот, который сам рискованнее.
+            account = max(
+                [row.sender_account, row.receiver_account], key=account_scores.get
+            )
             subject.text(
                 "{}\n{} → {}".format(
                     row.transaction_id, row.sender_account, row.receiver_account
@@ -105,19 +136,26 @@ def show_risk_row(row, is_transfer):
                 )
             )
         else:
-            subject.text(row.account)
+            account = row.account
+            subject.text(account)
             money.text(
                 "получил {}\nотправил {}".format(
                     format_money(row.received), format_money(row.sent)
                 )
             )
+        if account in st.session_state["marked"]:
+            subject.write("Отмечен для проверки")
         reasons.html(reasons_html(row.reasons))
+        action.button(
+            "Граф",
+            key="open {}".format(row[0]),
+            help="Показать связи счёта {}".format(account),
+            on_click=open_graph,
+            args=(account,),
+        )
 
 
-def show_risks(transactions, findings):
-    scored = score_transactions(transactions, findings)
-    accounts = score_accounts(transactions, findings)
-
+def show_risks(scored, accounts):
     left, middle, right = st.columns([1, 1, 1])
     left.metric("Операций с высоким риском", int((scored["risk_score"] >= HIGH).sum()))
     middle.metric("Счетов с высоким риском", int((accounts["risk_score"] >= HIGH).sum()))
@@ -137,33 +175,32 @@ def show_risks(transactions, findings):
             "участник: все его переводы вместе",
         ],
         horizontal=True,
+        key="subject",
     )
     levels = st.multiselect(
         "Уровень риска",
         ["высокий", "средний", "низкий"],
-        default=["высокий", "средний"],
+        key="levels",
         placeholder="Выберите уровень",
     )
     is_transfer = subject == "Операции"
     table = scored if is_transfer else accounts
     table = table[table["level"].isin(levels)]
+    marked = st.session_state["marked"]
+    if marked and not is_transfer:
+        if st.checkbox("Только отмеченные для проверки: {}".format(len(marked))):
+            table = accounts[accounts["account"].isin(marked)]
     if table.empty:
         st.info("Нет записей с таким уровнем риска.")
         return
 
     pages = ceil(len(table) / ROWS_PER_PAGE)
-    page = 1
-    if pages > 1:
-        # Ключ зависит от фильтра: новый выбор снова начинается с первой страницы.
-        page = st.number_input(
-            "Страница, всего {}".format(pages),
-            min_value=1,
-            max_value=pages,
-            key="page {} {}".format(subject, " ".join(levels)),
-        )
+    # Ключ зависит от фильтра: новый выбор снова начинается с первой страницы.
+    page = choose_page("page {} {}".format(subject, " ".join(levels)), pages)
     start = (page - 1) * ROWS_PER_PAGE
+    account_scores = dict(zip(accounts["account"], accounts["risk_score"]))
     for row in table.iloc[start : start + ROWS_PER_PAGE].itertuples(index=False):
-        show_risk_row(row, is_transfer)
+        show_risk_row(row, is_transfer, account_scores)
 
 
 def show_findings(transactions, findings):
@@ -222,6 +259,24 @@ def show_findings(transactions, findings):
     )
 
 
+def prepare_state(raw):
+    """Начальные значения. Новый файл сбрасывает отметки и выбранный счёт."""
+    file_id = sha256(raw).hexdigest()
+    if st.session_state.get("file_id") != file_id:
+        st.session_state["file_id"] = file_id
+        st.session_state["marked"] = set()
+        st.session_state.pop("account", None)
+    defaults = {
+        "screen": SCREENS[0],
+        "subject": "Операции",
+        "levels": ["высокий", "средний"],
+        "context": "Соседи на 1 шаг",
+    }
+    for name, value in defaults.items():
+        # Streamlit забывает выбор на скрытом экране, поэтому сохраняем его сами.
+        st.session_state[name] = st.session_state.get(name) or value
+
+
 def main():
     st.set_page_config(page_title="TRACE Lite", layout="wide")
     st.title("TRACE Lite")
@@ -236,14 +291,23 @@ def main():
     except LoadError as error:
         st.error(str(error))
         return
-    findings = find_all(result.transactions)
-    data_tab, risks_tab, findings_tab = st.tabs(["Данные", "Риски", "Находки"])
-    with data_tab:
+    transactions = result.transactions
+    findings = find_all(transactions)
+    scored = score_transactions(transactions, findings)
+    accounts = score_accounts(transactions, findings)
+
+    prepare_state(raw)
+    screen = st.segmented_control(
+        "Экран", SCREENS, key="screen", label_visibility="collapsed"
+    )
+    if screen == "Риски":
+        show_risks(scored, accounts)
+    elif screen == "Граф":
+        show_graph(transactions, findings, accounts)
+    elif screen == "Находки":
+        show_findings(transactions, findings)
+    else:
         show_data(result)
-    with risks_tab:
-        show_risks(result.transactions, findings)
-    with findings_tab:
-        show_findings(result.transactions, findings)
 
 
 main()

@@ -1,0 +1,180 @@
+"""Экран «Граф»: счёт, его схема, связи и что проверить."""
+
+import pandas as pd
+import streamlit as st
+
+from trace_lite.graph import (
+    account_schemes,
+    build_network,
+    neighbours,
+    place_neighbours,
+    place_scheme,
+    scheme_roles,
+)
+from trace_lite.graph_figure import draw_graph
+from trace_lite.rules import RULE_NAMES
+from trace_lite.scenarios import SCENARIOS
+from trace_lite.text import format_duration, format_money
+from trace_lite.ui import LEVEL_COLORS, reasons_html
+
+CONTEXT = {
+    "Только схема": 0,
+    "Соседи на 1 шаг": 1,
+    "Соседи на 2 шага": 2,
+}
+
+
+def toggle_mark(account):
+    marked = st.session_state["marked"]
+    if account in marked:
+        marked.remove(account)
+    else:
+        marked.add(account)
+
+
+def open_clicked_account(chart_key):
+    """Клик по узлу графа открывает этот счёт."""
+    for point in st.session_state[chart_key]["selection"]["points"]:
+        if point.get("customdata"):
+            data = point["customdata"]
+            st.session_state["account"] = data[0]
+            return
+
+
+def show_graph(transactions, findings, accounts):
+    accounts = accounts.set_index("account")
+    names = list(accounts.index)
+    if st.session_state.get("account") not in accounts.index:
+        st.session_state["account"] = names[0]
+    account = st.selectbox(
+        "Счёт, сначала самые рискованные",
+        names,
+        key="account",
+        format_func=lambda name: "{}, риск {}".format(
+            name, accounts.loc[name, "risk_score"]
+        ),
+    )
+    _show_summary(account, accounts.loc[account])
+
+    schemes = account_schemes(findings, transactions, account)
+    scheme = None
+    if schemes:
+        number = st.selectbox(
+            "Схема",
+            range(len(schemes)),
+            format_func=lambda item: "{}, операций: {}".format(
+                RULE_NAMES[schemes[item].rule], len(schemes[item].reasons)
+            ),
+            key="scheme {}".format(account),
+        )
+        scheme = schemes[number]
+        if account not in scheme.accounts:
+            st.caption(
+                "Сам счёт не отмечен: он только отправил или получил один из "
+                "переводов этой схемы."
+            )
+    else:
+        st.info("Правила не нашли схем с этим счётом. Ниже его обычные связи.")
+
+    context = st.radio("Что показать на графе", list(CONTEXT), key="context", horizontal=True)
+    _show_figure(transactions, accounts, account, scheme, CONTEXT[context])
+    if scheme is not None:
+        _show_path(_scheme_transfers(transactions, scheme))
+        _show_scenario(scheme)
+
+
+def _show_summary(account, row):
+    with st.container(border=True):
+        score, money, reasons, action = st.columns([1.1, 2, 5, 2])
+        score.markdown(
+            ":{}[**{}**]  \n{}".format(
+                LEVEL_COLORS[row["level"]], row["risk_score"], row["level"]
+            )
+        )
+        money.text(
+            "получил {}\nотправил {}".format(
+                format_money(row["received"]), format_money(row["sent"])
+            )
+        )
+        reasons.html(reasons_html(row["reasons"]))
+        is_marked = account in st.session_state["marked"]
+        action.button(
+            "Снять отметку" if is_marked else "Отметить для проверки",
+            on_click=toggle_mark,
+            args=(account,),
+            type="secondary" if is_marked else "primary",
+        )
+        if is_marked:
+            action.write("Отмечен для проверки")
+
+
+def _scheme_transfers(transactions, scheme):
+    chosen = transactions[transactions["transaction_id"].isin(set(scheme.reasons))]
+    return list(chosen.itertuples(index=False))
+
+
+def _show_figure(transactions, accounts, account, scheme, steps):
+    network = build_network(transactions)
+    transfers = _scheme_transfers(transactions, scheme) if scheme else []
+    if scheme is None and steps == 0:
+        steps = 1
+    near, hidden = neighbours(network, account, steps, accounts["risk_score"])
+    scheme_positions = place_scheme(transfers, account)
+    positions = place_neighbours(network, account, scheme_positions, near)
+    roles = scheme_roles(scheme) if scheme else {}
+
+    figure = draw_graph(network, positions, account, transfers, roles, accounts, near)
+    chart_key = "graph {} {} {}".format(
+        account, steps, scheme.rule if scheme else "нет схемы"
+    )
+    st.plotly_chart(
+        figure,
+        key=chart_key,
+        on_select=lambda: open_clicked_account(chart_key),
+        selection_mode="points",
+        theme=None,
+        config={"displayModeBar": False, "scrollZoom": False},
+    )
+    st.caption(
+        "Число в узле: риск счёта. Красный: высокий, оранжевый: средний, серый: "
+        "низкий. Чёрная рамка: выбранный счёт. Квадрат: похож на магазин. Красные "
+        "стрелки: схема, серые: остальные переводы. Нажмите на узел, чтобы открыть счёт."
+    )
+    if len(positions) > len(scheme_positions):
+        text = "Соседи сверху прислали деньги выбранному счёту, снизу получили от него."
+        if hidden > 0:
+            text += " Не поместилось соседей: {}, показаны самые важные.".format(hidden)
+        st.caption(text)
+
+
+def _show_path(transfers):
+    st.subheader("Путь денег")
+    rows = []
+    previous = None
+    for number, row in enumerate(transfers, start=1):
+        pause = "" if previous is None else format_duration(row.timestamp - previous)
+        previous = row.timestamp
+        rows.append(
+            {
+                "Шаг": number,
+                "Операция": row.transaction_id,
+                "Дата и время": row.timestamp.strftime("%d.%m.%Y %H:%M"),
+                "Отправитель": row.sender_account,
+                "Получатель": row.receiver_account,
+                "Сумма": format_money(row.amount),
+                "Прошло с прошлого шага": pause,
+            }
+        )
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+
+def _show_scenario(scheme):
+    story, checks = SCENARIOS[scheme.rule]
+    st.subheader("Возможный сценарий и что проверить")
+    st.write(story)
+    for check in checks:
+        st.write("- " + check)
+    st.caption(
+        "Это предположение. Система видит только движение денег, "
+        "решение принимает аналитик."
+    )
