@@ -1,6 +1,5 @@
 """Отчёт по счёту в PDF: оценка, причины, граф, путь денег, что проверить."""
 
-import re
 from collections import Counter
 from datetime import datetime
 from math import hypot
@@ -11,7 +10,7 @@ from fpdf import FPDF
 from trace_lite.graph import place_scheme, scheme_roles
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import SCENARIOS
-from trace_lite.text import format_money
+from trace_lite.text import format_money, keep_numbers_whole
 
 FONTS = Path(__file__).parent / "fonts"
 FILL = {"высокий": (198, 47, 59), "средний": (217, 119, 6), "низкий": (100, 116, 139)}
@@ -46,8 +45,7 @@ class Report(FPDF):
     def text_line(self, text, size=10.5, color=DARK):
         self.set_font("DejaVu", size=size)
         self.set_text_color(*color)
-        # Неразрывный пробел: сумма не разбивается на две строки.
-        text = re.sub(r"(?<=\d) (?=\d{3}|₸)", "\u00a0", text)
+        text = keep_numbers_whole(text)
         self.multi_cell(0, 5.8, text, align="L", new_x="LMARGIN", new_y="NEXT")
 
     def bullets(self, lines):

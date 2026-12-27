@@ -55,3 +55,18 @@ def test_empty_level_filter_stays_empty_until_choice():
     assert app.multiselect[0].value == []
     click(app, "Низкий")
     assert app.multiselect[0].value == ["низкий"]
+
+
+def test_whole_group_can_be_marked_and_unmarked():
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    app.toggle[0].set_value(True).run()
+    app.session_state["screen"] = "Группы"
+    app.run()
+    click(app, "Отметить всю группу")
+    assert len(app.session_state["marked_accounts"]) == 6
+    click(app, "Снять отметку")
+    assert app.session_state["marked_accounts"] == set()
+    click(app, "Открыть")
+    click(app, "Граф")
+    assert app.session_state["graph_open"]
+    assert not app.exception

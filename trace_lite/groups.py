@@ -1,11 +1,14 @@
-"""Группы тесно связанных счетов.
+"""Группы связанных схем.
 
-Берём только переводы с высоким риском, строим по ним граф и делим его
-алгоритмом Louvain: внутри группы счета связаны чаще, чем с остальными.
-По всем переводам делить бесполезно: обычные покупки связывают всех со всеми.
+Группа: находки, у которых есть общий участник или общая операция. Для этого
+строим граф находок и берём его связные части (connected components).
+
+Слабая связь: участник одной схемы в другой только заплатил или получил
+деньги. Такое бывает и случайно, поэтому чужую схему показываем рядом
+бледно, но к группе не присоединяем.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 import networkx as nx
@@ -13,65 +16,171 @@ import pandas as pd
 
 from trace_lite.graph import scheme_roles
 from trace_lite.scoring import HIGH, RULE_WEIGHTS
+from trace_lite.story import tell
 
 MIN_ACCOUNTS = 3
-# Одинаковое число при каждом запуске даёт одинаковые группы.
-SEED = 1
 
 
 @dataclass
 class Group:
-    accounts: list
+    accounts: list  # счета основной схемы
+    weak_accounts: list  # счета, которые есть только в слабо связанных
     transfers: pd.DataFrame
-    amount: float
-    rules: list  # правила группы, сильные сначала
+    weak_ids: set  # операции слабо связанных схем
+    amount: float  # сколько денег вошло в основную схему
     roles: dict
+    story: list
+    weak_story: list
+    centre: str
+    centre_reason: str
+    end: str  # где осели деньги, пусто, если они никуда не осели
 
 
 def find_groups(scored, findings):
     risky = scored[scored["risk_score"] >= HIGH]
-    links = Counter(zip(risky["sender_account"], risky["receiver_account"]))
-    graph = nx.Graph()
-    for (sender, receiver), count in sorted(links.items()):
-        known = graph.get_edge_data(sender, receiver, {"weight": 0})["weight"]
-        graph.add_edge(sender, receiver, weight=known + count)
-    if graph.number_of_edges() == 0:
-        return []
+    risky_ids = set(risky["transaction_id"])
+    by_id = {row.transaction_id: row for row in scored.itertuples(index=False)}
+    schemes = [item for item in findings if risky_ids & set(item.reasons)]
 
     groups = []
-    for members in nx.community.louvain_communities(graph, weight="weight", seed=SEED):
-        if len(members) < MIN_ACCOUNTS:
-            continue
-        inside = risky["sender_account"].isin(members)
-        inside &= risky["receiver_account"].isin(members)
-        transfers = risky[inside].sort_values(["timestamp", "transaction_id"])
-        rules, roles = _describe(set(transfers["transaction_id"]), findings)
-        groups.append(
-            Group(
-                accounts=sorted(members),
-                transfers=transfers,
-                amount=transfers["amount"].sum(),
-                rules=rules,
-                roles=roles,
-            )
-        )
+    for core in _connected(schemes):
+        group = _build_group(core, schemes, risky, by_id)
+        if len(group.accounts) >= MIN_ACCOUNTS:
+            groups.append(group)
     return sorted(groups, key=lambda group: group.amount, reverse=True)
 
 
-def _describe(ids, findings):
-    """Главное правило каждой операции группы и роли счетов."""
-    strongest = {}
-    roles = {}
-    ordered = sorted(findings, key=lambda item: RULE_WEIGHTS[item.rule], reverse=True)
-    for finding in ordered:
-        common = ids & set(finding.reasons)
-        if not common:
+def entered_amount(rows):
+    """Сколько денег вошло снаружи: пересланное дальше второй раз не считается."""
+    balance = defaultdict(float)
+    entered = 0
+    for row in rows:
+        own = min(balance[row.sender_account], row.amount)
+        entered += row.amount - own
+        balance[row.sender_account] -= own
+        balance[row.receiver_account] += row.amount
+    return entered
+
+
+def _connected(schemes):
+    """Делит находки на части с общими участниками или операциями."""
+    graph = nx.Graph()
+    first_with = {}
+    for number, scheme in enumerate(schemes):
+        graph.add_node(number)
+        marks = [("account", name) for name in scheme.accounts]
+        marks += [("transfer", name) for name in scheme.reasons]
+        for mark in marks:
+            graph.add_edge(number, first_with.setdefault(mark, number))
+    return [
+        [schemes[number] for number in sorted(part)]
+        for part in nx.connected_components(graph)
+    ]
+
+
+def _build_group(core, schemes, risky, by_id):
+    core_ids = set()
+    members = set()
+    for scheme in core:
+        core_ids |= set(scheme.reasons)
+        members |= set(scheme.accounts)
+    rows = _rows(core_ids & set(risky["transaction_id"]), by_id)
+    core_ids = {row.transaction_id for row in rows}
+    accounts = _accounts(rows)
+
+    weak = []
+    for scheme in schemes:
+        if core_ids & set(scheme.reasons) or scheme in core:
             continue
-        for transaction_id in common:
-            strongest.setdefault(transaction_id, finding.rule)
-        for account, role in scheme_roles(finding).items():
-            roles.setdefault(account, role)
-    rules = sorted(
-        set(strongest.values()), key=lambda rule: (-RULE_WEIGHTS[rule], rule)
+        # Общий счёт должен быть участником хотя бы одной из двух схем.
+        paid = _accounts(_rows(scheme.reasons, by_id))
+        if members & paid or accounts & set(scheme.accounts):
+            weak.append(scheme)
+    told, story = _tell_all(core, core_ids, by_id)
+    told_weak, weak_story = _tell_all(
+        weak, {name for scheme in weak for name in scheme.reasons}, by_id
     )
-    return rules, roles
+    weak_ids = {name for scheme in told_weak for name in scheme.reasons}
+    transfers = risky[risky["transaction_id"].isin(core_ids | weak_ids)]
+    transfers = transfers.sort_values(["timestamp", "transaction_id"])
+    shown = set(transfers["sender_account"]) | set(transfers["receiver_account"])
+
+    roles = {}
+    for scheme in _strong_first(core) + _strong_first(told_weak):
+        for account, role in scheme_roles(scheme).items():
+            roles.setdefault(account, role)
+    centre, centre_reason = _centre(rows)
+    return Group(
+        accounts=sorted(accounts),
+        weak_accounts=sorted(shown - accounts),
+        transfers=transfers,
+        weak_ids=set(transfers["transaction_id"]) - core_ids,
+        amount=entered_amount(rows),
+        roles=roles,
+        story=story,
+        weak_story=weak_story,
+        centre=centre,
+        centre_reason=centre_reason,
+        end=_end(rows),
+    )
+
+
+def _rows(ids, by_id):
+    return sorted(
+        (by_id[name] for name in ids),
+        key=lambda row: (row.timestamp, row.transaction_id),
+    )
+
+
+def _accounts(rows):
+    return {row.sender_account for row in rows} | {row.receiver_account for row in rows}
+
+
+def _strong_first(findings):
+    return sorted(findings, key=lambda item: RULE_WEIGHTS[item.rule], reverse=True)
+
+
+def _tell_all(findings, ids, by_id):
+    """Рассказываем о сильных находках, пока не названы все операции."""
+    left = set(ids)
+    told = []
+    for finding in _strong_first(findings):
+        if left & set(finding.reasons):
+            told.append(finding)
+            left -= set(finding.reasons)
+
+    lines = []
+    for finding in told:
+        rows = _rows(finding.reasons, by_id)
+        lines.append((rows[0].timestamp, tell(finding, rows)))
+    return told, [line for _, line in sorted(lines)]
+
+
+def _centre(rows):
+    """Счёт с наибольшим числом связей, при равенстве с большим оборотом."""
+    partners = defaultdict(set)
+    turnover = Counter()
+    for row in rows:
+        partners[row.sender_account].add(row.receiver_account)
+        partners[row.receiver_account].add(row.sender_account)
+        turnover[row.sender_account] += row.amount
+        turnover[row.receiver_account] += row.amount
+    best = max(
+        sorted(partners), key=lambda name: (len(partners[name]), turnover[name])
+    )
+    same = [name for name in partners if len(partners[name]) == len(partners[best])]
+    if len(same) == 1:
+        return best, "больше всего связей в группе"
+    return best, "через него прошло больше всего денег"
+
+
+def _end(rows):
+    """Счёт, где осталась хотя бы половина вошедших денег."""
+    left = Counter()
+    for row in rows:
+        left[row.receiver_account] += row.amount
+        left[row.sender_account] -= row.amount
+    account = max(sorted(left), key=left.get)
+    if left[account] < 0.5 * entered_amount(rows):
+        return ""
+    return account

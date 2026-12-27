@@ -1,6 +1,6 @@
 from tests.test_rules import CHAIN, make
 from trace_lite.graph import account_schemes, place_group, place_scheme
-from trace_lite.groups import find_groups
+from trace_lite.groups import entered_amount, find_groups
 from trace_lite.report import build_report
 from trace_lite.rules import find_all
 from trace_lite.scoring import score_file
@@ -16,7 +16,7 @@ def test_separate_schemes_become_separate_groups():
     scored, _ = score_file(transactions)
     groups = find_groups(scored, find_all(transactions))
     assert sorted(group.accounts for group in groups) == [list("ABCD"), list("KLMN")]
-    assert groups[0].rules[0] == "chain"
+    assert len(groups[0].story) == 1
     assert groups[0].roles["B"] == "посредник"
 
 
@@ -77,3 +77,46 @@ def test_mixed_group_keeps_nodes_apart():
     for number, (x, y) in enumerate(points):
         for other_x, other_y in points[number + 1 :]:
             assert abs(x - other_x) > 0.2 or abs(y - other_y) > 40
+
+
+def groups_of(rows):
+    transactions = make(rows)
+    scored, _ = score_file(transactions)
+    return find_groups(scored, find_all(transactions))
+
+
+def test_group_counts_money_once_and_names_the_end():
+    group = groups_of(CHAIN)[0]
+    assert group.amount == CHAIN[0][3]
+    assert group.end == "D"
+    assert group.centre in ("B", "C")
+    assert "получил 280 000 ₸" in group.story[0]
+
+
+def test_money_returned_by_circle_is_counted_once():
+    rows = CHAIN[:2] + [("10:50", "C", "A", 280000)]
+    transfers = [
+        row
+        for row in make(rows).itertuples(index=False)
+        if row.transaction_id.startswith("X")
+    ]
+    assert entered_amount(transfers) == 300000
+
+
+def test_payer_with_own_scheme_is_weakly_linked():
+    income = [("1{}:00".format(n), "P{}".format(n), "BOX", 30000) for n in range(6)]
+    rows = income + [("18:00", "BOX", "Z", 170000)]
+    rows += [("08:00", "P1", "SHOP1", 9000), ("20:00", "P1", "NEW", 400000)]
+    group = groups_of(rows)[0]
+    assert group.centre == "BOX"
+    assert group.end == "Z"
+    assert group.weak_accounts == ["NEW"]
+    assert len(group.weak_ids) == 1
+
+
+def test_schemes_with_common_participant_are_one_group():
+    rows = CHAIN + [("03:0{}".format(n), "A", "Y{}".format(n), 20000) for n in range(4)]
+    groups = groups_of(rows)
+    assert len(groups) == 1
+    assert len(groups[0].story) == 2
+    assert groups[0].amount == 380000
