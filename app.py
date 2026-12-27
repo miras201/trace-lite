@@ -10,6 +10,8 @@ from trace_lite.rules import RULE_NAMES, find_all
 from trace_lite.text import format_number
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
+# Ширина одной буквы в таблице, с небольшим запасом.
+LETTER_WIDTH = 8
 
 
 def read_source():
@@ -97,25 +99,25 @@ def show_findings(transactions):
         ],
         on="transaction_id",
     )
+    columns = ["transaction_id", "sender_account", "receiver_account", "amount"]
+    if chosen == "Все правила":
+        columns.append("rule")
+    columns.append("reason")
+    # Колонка не уже самой длинной причины: если она не помещается на экран,
+    # таблица прокручивается вбок, а номер операции остаётся на месте.
+    reason_width = int(table["reason"].str.len().max()) * LETTER_WIDTH
     st.dataframe(
-        table[
-            [
-                "transaction_id",
-                "sender_account",
-                "receiver_account",
-                "amount",
-                "rule",
-                "reason",
-            ]
-        ],
+        table[columns],
         hide_index=True,
         column_config={
-            "transaction_id": "Операция",
+            "transaction_id": st.column_config.TextColumn("Операция", pinned=True),
             "sender_account": "Отправитель",
             "receiver_account": "Получатель",
             "amount": st.column_config.NumberColumn("Сумма, ₸", format="localized"),
             "rule": "Правило",
-            "reason": st.column_config.TextColumn("Почему отмечено", width="large"),
+            "reason": st.column_config.TextColumn(
+                "Почему отмечено", width=reason_width
+            ),
         },
     )
 
