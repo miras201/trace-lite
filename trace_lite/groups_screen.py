@@ -5,8 +5,7 @@ import streamlit as st
 from trace_lite.graph import MAX_CIRCLE, build_network, place_group
 from trace_lite.graph_figure import draw_graph
 from trace_lite.notes import note_button
-from trace_lite.rules import RULE_NAMES
-from trace_lite.text import format_money, plural
+from trace_lite.text import format_money, keep_numbers_whole, plural
 
 
 def open_group(number):
@@ -17,13 +16,26 @@ def close_group():
     st.session_state["group"] = None
 
 
+def open_account(account):
+    st.session_state["account"] = account
+    st.session_state["graph_open"] = True
+
+
+def toggle_group(accounts):
+    """Отмечает все счета основной схемы, а если отмечены все, снимает отметки."""
+    marked = st.session_state["marked_accounts"]
+    if marked.issuperset(accounts):
+        marked.difference_update(accounts)
+    else:
+        marked.update(accounts)
+
+
 def open_group_account(chart_key):
     """Клик по узлу открывает граф этого счёта."""
     for point in st.session_state[chart_key]["selection"]["points"]:
         if point.get("customdata"):
             data = point["customdata"]
-            st.session_state["account"] = data[0]
-            st.session_state["graph_open"] = True
+            open_account(data[0])
             return
 
 
@@ -36,32 +48,62 @@ def show_groups(transactions, groups, accounts):
 
     note_button("Группы → весь экран")
     st.write(
-        "Группа: счета, которые связаны между собой подозрительными переводами. "
-        "Так видно, что отдельные схемы могут быть частью одной."
+        "Группа: подозрительные схемы, в которых участвует один и тот же счёт. "
+        "Сверху группы, в которые вошло больше денег."
     )
     if not groups:
         st.info("Связанных групп не нашлось.")
         return
     for number, group in enumerate(groups):
-        with st.container(border=True):
-            title, rules, action = st.columns([3, 5, 1.6])
-            title.markdown(
-                "**Группа {}**  \n{}  \n{}".format(
-                    number + 1, _size_text(group), format_money(group.amount)
-                )
+        _show_card(group, number)
+
+
+def _is_marked(group):
+    return st.session_state["marked_accounts"].issuperset(group.accounts)
+
+
+def _show_card(group, number):
+    marked = _is_marked(group)
+    card_key = "{} group {}".format("marked card" if marked else "card", number)
+    with st.container(border=True, key=card_key):
+        title, story, action = st.columns([2.2, 6, 1.8])
+        title.markdown(
+            "**Группа {}**  \nвошло {}  \n{}".format(
+                number + 1, format_money(group.amount), _size_text(group)
             )
-            rules.markdown("\n".join("- " + RULE_NAMES[rule] for rule in group.rules))
-            action.button(
-                "Открыть",
-                key="group {}".format(number),
-                on_click=open_group,
-                args=(number,),
-                use_container_width=True,
-            )
+        )
+        if marked:
+            title.markdown(":red-background[**Вся группа отмечена**]")
+        story.markdown(_bullets(group.story))
+        if group.weak_story:
+            story.caption("Слабо связано схем: {}".format(len(group.weak_story)))
+        action.button(
+            "Открыть",
+            key="group {}".format(number),
+            on_click=open_group,
+            args=(number,),
+            use_container_width=True,
+        )
+        _mark_button(action, group, number)
+
+
+def _mark_button(container, group, number):
+    container.button(
+        "Снять отметку" if _is_marked(group) else "Отметить всю группу",
+        key="mark group {}".format(number),
+        on_click=toggle_group,
+        args=(group.accounts,),
+        use_container_width=True,
+    )
+
+
+def _bullets(lines):
+    return keep_numbers_whole("\n".join("- " + line for line in lines))
 
 
 def _size_text(group):
-    accounts, transfers = len(group.accounts), len(group.transfers)
+    accounts = len(group.accounts)
+    transfers = len(group.transfers) - len(group.weak_ids)
     return "{} {}, {} {}".format(
         accounts,
         plural(accounts, "счёт", "счёта", "счетов"),
@@ -71,19 +113,68 @@ def _size_text(group):
 
 
 def _show_group(transactions, group, number, accounts):
+    accounts = accounts.set_index("account")
     st.header("Группа {}".format(number + 1))
-    st.write("{}, всего {}".format(_size_text(group), format_money(group.amount)))
-    st.markdown("\n".join("- " + RULE_NAMES[rule] for rule in group.rules))
+    entered, size, action = st.columns([2, 3, 2], vertical_alignment="center")
+    entered.metric("Вошло денег", format_money(group.amount))
+    size.write(_size_text(group))
+    _mark_button(action, group, number)
+
+    st.subheader("Что произошло")
+    st.markdown(_bullets(group.story))
+    _show_first_to_check(group, accounts)
+    _show_figure(transactions, group, number, accounts)
+    if group.weak_story:
+        st.subheader("Слабо связано")
+        st.write(
+            "На графе бледное. Общий счёт участвует только в одной из схем, а в другой "
+            "просто заплатил или получил деньги. Связь может быть случайной."
+        )
+        st.markdown(_bullets(group.weak_story))
+    note_button("Группы → группа {}".format(number + 1))
+
+
+def _show_first_to_check(group, accounts):
+    st.subheader("С кого начать")
+    if group.end == group.centre:
+        people = [(group.centre, group.centre_reason + ", и здесь осели деньги")]
+    else:
+        people = [(group.centre, group.centre_reason)]
+        if group.end:
+            people.append((group.end, "здесь осела большая часть денег"))
+    for column, (account, reason) in zip(st.columns(2), people):
+        with column.container(border=True):
+            text, action = st.columns([4, 1.4], vertical_alignment="center")
+            text.markdown(
+                "**{}**, риск {}  \n{}".format(
+                    account, accounts.loc[account, "risk_score"], reason
+                )
+            )
+            action.button(
+                "Граф",
+                key="first {}".format(account),
+                on_click=open_account,
+                args=(account,),
+                use_container_width=True,
+            )
+
+
+def _show_figure(transactions, group, number, accounts):
+    roles = dict(group.roles)
+    for account in st.session_state["marked_accounts"]:
+        roles[account] = "<br>".join(filter(None, [roles.get(account), "отмечен"]))
     transfers = list(group.transfers.itertuples(index=False))
     figure = draw_graph(
         build_network(transactions),
-        place_group(transfers, group.accounts[0]),
+        place_group(transfers, group.centre),
         None,
         transfers,
-        group.roles,
-        accounts.set_index("account"),
+        roles,
+        accounts,
         {},
-        show_time=len(group.accounts) <= MAX_CIRCLE,
+        show_time=len(group.accounts) + len(group.weak_accounts) <= MAX_CIRCLE,
+        weak_ids=group.weak_ids,
+        weak_accounts=set(group.weak_accounts),
     )
     chart_key = "group graph {}".format(number)
     st.plotly_chart(
@@ -98,4 +189,3 @@ def _show_group(transactions, group, number, accounts):
         "Показаны только переводы с высоким риском. Число в узле: риск счёта. "
         "Нажмите на узел, чтобы открыть граф счёта."
     )
-    note_button("Группы → группа {}".format(number + 1))

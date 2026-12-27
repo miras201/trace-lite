@@ -10,6 +10,9 @@ from trace_lite.text import format_money
 
 LEVEL_FILL = {"высокий": "#C62F3B", "средний": "#D97706", "низкий": "#64748B"}
 SCHEME_LINE = "#C62F3B"
+# Слабо связанное с группой: те же цвета, но бледные.
+WEAK_FILL = {"высокий": "#EBB1B6", "средний": "#F3CFA3", "низкий": "#CBD2DB"}
+WEAK_LINE = "#E3A3A9"
 OTHER_LINE = "#B6BEC9"
 TEXT = "#1F2937"
 NODE_SIZE = 46
@@ -25,8 +28,13 @@ def draw_graph(
     accounts,
     near,
     show_time=True,
+    weak_ids=frozenset(),
+    weak_accounts=frozenset(),
 ):
-    """accounts: таблица оценок с индексом по номеру счёта, near: соседи и шаг."""
+    """accounts: таблица оценок с индексом по номеру счёта, near: соседи и шаг.
+
+    weak_ids и weak_accounts рисуются бледно: их связь с группой слабая.
+    """
     figure = go.Figure()
     in_scheme = set() if account is None else {account}
     pairs = {}
@@ -45,13 +53,17 @@ def draw_graph(
     _add_other_links(figure, positions, hints)
     for (sender, receiver), transfers in pairs.items():
         if sender != receiver:
-            _add_arrow(figure, positions, sender, receiver, SCHEME_LINE, 3)
+            weak = all(row.transaction_id in weak_ids for row in transfers)
+            color, width = (WEAK_LINE, 1.8) if weak else (SCHEME_LINE, 3)
+            _add_arrow(figure, positions, sender, receiver, color, width)
             _add_label(
                 figure, positions, sender, receiver, transfers, in_scheme, show_time
             )
 
     _add_edge_hints(figure, positions, hints)
-    _add_nodes(figure, network, positions, account, in_scheme, roles, accounts)
+    _add_nodes(
+        figure, network, positions, account, in_scheme, roles, accounts, weak_accounts
+    )
 
     xs = [x for x, _ in positions.values()]
     ys = [y for _, y in positions.values()]
@@ -181,7 +193,9 @@ def _add_edge_hints(figure, positions, hints):
     )
 
 
-def _add_nodes(figure, network, positions, account, in_scheme, roles, accounts):
+def _add_nodes(
+    figure, network, positions, account, in_scheme, roles, accounts, weak_accounts
+):
     names = list(positions)
     sizes, colors, borders, widths, symbols, scores, labels, hovers = (
         [[] for _ in range(8)]
@@ -192,7 +206,8 @@ def _add_nodes(figure, network, positions, account, in_scheme, roles, accounts):
         role = roles.get(name, "похож на магазин" if shop else "")
         title = "<b>{}</b>".format(escape(name)) if name == account else escape(name)
         sizes.append(NODE_SIZE if name in in_scheme else SMALL_NODE_SIZE)
-        colors.append(LEVEL_FILL[row["level"]])
+        fill = WEAK_FILL if name in weak_accounts else LEVEL_FILL
+        colors.append(fill[row["level"]])
         borders.append("#111827" if name == account else "white")
         widths.append(4 if name == account else 1)
         symbols.append("square" if shop else "circle")
@@ -236,7 +251,10 @@ def _add_nodes(figure, network, positions, account, in_scheme, roles, accounts):
             },
             text=scores,
             textposition="middle center",
-            textfont={"size": 14, "color": "white"},
+            textfont={
+                "size": 14,
+                "color": [TEXT if name in weak_accounts else "white" for name in names],
+            },
             customdata=[[name] for name in names],
             hovertext=hovers,
             hoverinfo="text",
