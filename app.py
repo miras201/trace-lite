@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from trace_lite import VERSION
 from trace_lite.graph_screen import show_graph
 from trace_lite.groups import find_groups
 from trace_lite.groups_screen import show_groups
@@ -421,6 +422,7 @@ def main():
     apply_styles()
     st.title("TRACE Lite")
     st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
+    st.caption("Версия {}".format(VERSION))
 
     show_notes_panel()
     note_button("Верх страницы → заголовок и загрузка файла")
