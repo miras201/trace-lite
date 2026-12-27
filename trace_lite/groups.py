@@ -15,7 +15,7 @@ import networkx as nx
 import pandas as pd
 
 from trace_lite.graph import scheme_roles
-from trace_lite.scoring import HIGH, RULE_WEIGHTS
+from trace_lite.scoring import HIGH, weight_of
 from trace_lite.story import tell
 
 MIN_ACCOUNTS = 3
@@ -137,7 +137,7 @@ def _accounts(rows):
 
 
 def _strong_first(findings):
-    return sorted(findings, key=lambda item: RULE_WEIGHTS[item.rule], reverse=True)
+    return sorted(findings, key=weight_of, reverse=True)
 
 
 def _tell_all(findings, ids, by_id):

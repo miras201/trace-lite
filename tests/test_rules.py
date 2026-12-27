@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from trace_lite.loader import load_transactions
-from trace_lite.rules import find_all
+from trace_lite.search import find_all
 
 DEMO_FILE = Path(__file__).parent.parent / "data" / "transactions.csv"
 

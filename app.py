@@ -12,8 +12,9 @@ from trace_lite.groups import find_groups
 from trace_lite.groups_screen import show_groups
 from trace_lite.loader import LoadError, load_transactions, summarize
 from trace_lite.notes import note_button, show_notes_panel
-from trace_lite.rules import RULE_NAMES, find_all
+from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
+from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
 from trace_lite.ui import (
     apply_styles,

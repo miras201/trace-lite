@@ -17,7 +17,7 @@ from trace_lite.graph_figure import draw_graph
 from trace_lite.notes import note_button
 from trace_lite.report import build_report
 from trace_lite.rules import RULE_NAMES
-from trace_lite.scenarios import SCENARIOS
+from trace_lite.scenarios import scenario_of
 from trace_lite.text import format_duration, format_money
 from trace_lite.ui import LEVEL_COLORS, reasons_html, toggle_mark
 
@@ -185,7 +185,7 @@ def _show_path(transfers):
 
 
 def _show_scenario(scheme):
-    story, checks = SCENARIOS[scheme.rule]
+    story, checks = scenario_of(scheme)
     st.subheader("Возможный сценарий")
     st.markdown("\n".join("- " + line for line in story))
     st.subheader("Что проверить")
