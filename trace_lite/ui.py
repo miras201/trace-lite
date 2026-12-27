@@ -54,14 +54,18 @@ def _lines_html(lines):
 def _mark_html(text):
     return (
         '<div style="margin-top: 6px;"><span style="background: '
-        'rgba(28, 131, 225, 0.15); border-radius: 4px; padding: 2px 6px;">{}</span></div>'
+        '#C62F3B; color: white; border-radius: 4px; padding: 2px 8px;">{}</span></div>'
     ).format(escape(text))
 
 
-# Крестики Streamlit очень маленькие. Вид не меняем, но вокруг каждого
-# добавляем невидимую область, которая тоже принимает нажатие.
-WIDE_CLICK_AREA = """
+# Отмеченные карточки выделены красным. Крестики Streamlit очень маленькие:
+# вид не меняем, но вокруг каждого есть невидимая область для нажатия.
+STYLES = """
 <style>
+[class*="st-key-marked-card"] {
+    border: 2px solid #C62F3B;
+    background: rgba(198, 47, 59, 0.07);
+}
 [data-testid="stMultiSelect"] button[aria-label^="Remove"],
 [data-testid="stMultiSelect"] [data-baseweb="tag"] [role="presentation"],
 [data-testid="stMultiSelect"] button[aria-label="Clear all"],
@@ -99,8 +103,8 @@ for (const delay of [0, 150, 500]) {{
 """
 
 
-def widen_click_areas():
-    st.html(WIDE_CLICK_AREA)
+def apply_styles():
+    st.html(STYLES)
 
 
 def scroll_to_top_on_new_screen(screen):

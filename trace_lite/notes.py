@@ -12,6 +12,8 @@ from pathlib import Path
 
 import streamlit as st
 
+from trace_lite import VERSION
+
 NOTES_FILE = Path(__file__).parent.parent / "notes.json"
 
 
@@ -92,6 +94,7 @@ def show_notes_panel():
     st.session_state["note_places"] = [note["place"] for note in notes]
     with st.sidebar:
         st.header("Заметки: {}".format(len(notes)))
+        st.caption("Версия {}".format(VERSION))
         if not notes:
             st.write("Нажмите «Заметка» у места, которое нужно поправить.")
             return

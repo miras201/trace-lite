@@ -14,17 +14,18 @@ from trace_lite.rules import RULE_NAMES, find_all
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.text import format_money, format_number
 from trace_lite.ui import (
+    apply_styles,
     card_html,
     scroll_to_top_on_new_screen,
     toggle_mark,
-    widen_click_areas,
 )
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
-SCREENS = ["Данные", "Риски", "Граф", "Находки"]
+SCREENS = ["Данные", "Риски", "Находки"]
+LEVELS = ["высокий", "средний", "низкий"]
 
 
 def read_source():
@@ -86,7 +87,24 @@ def reason_column(title, reasons):
 
 def open_graph(account):
     st.session_state["account"] = account
-    st.session_state["screen"] = "Граф"
+    st.session_state["graph_open"] = True
+
+
+def close_graph():
+    """Граф открывается с карточки риска, поэтому и возвращаемся к рискам."""
+    st.session_state["graph_open"] = False
+    st.session_state["screen"] = "Риски"
+
+
+def change_screen():
+    # Повторное нажатие на выбранный экран снимает выбор: остаёмся на нём же.
+    if st.session_state["screen"] is None:
+        st.session_state["screen"] = st.session_state["last_screen"]
+    st.session_state["graph_open"] = False
+
+
+def choose_levels(levels):
+    st.session_state["levels"] = levels
 
 
 def change_page(page_key, step, pages):
@@ -158,9 +176,12 @@ def show_risk_row(row, is_transfer, account_scores):
         ]
         kind = "marked_accounts"
 
-    with st.container(border=True):
+    marks = marked_names(row, is_transfer)
+    # По ключу карточка получает класс CSS: отмеченные выделены красным.
+    card_key = "{} {}".format("marked card" if marks else "card", row[0])
+    with st.container(border=True, key=card_key):
         info, action = st.columns([9, 1.6])
-        info.html(card_html(row, subject, money, marked_names(row, is_transfer)))
+        info.html(card_html(row, subject, money, marks))
         opened = action.button(
             "Граф",
             key="open {}".format(row[0]),
@@ -185,9 +206,14 @@ def show_risk_row(row, is_transfer, account_scores):
 def show_risks(scored, accounts):
     """Фрагмент: при листании обновляется только список, а не вся страница."""
     note_button("Риски → весь экран")
-    left, middle, right = st.columns([1, 1, 1])
+    left, middle, checked, right = st.columns(4)
     left.metric("Операций с высоким риском", int((scored["risk_score"] >= HIGH).sum()))
     middle.metric("Счетов с высоким риском", int((accounts["risk_score"] >= HIGH).sum()))
+    checked.metric(
+        "Отмечено для проверки",
+        len(st.session_state["marked_transfers"])
+        + len(st.session_state["marked_accounts"]),
+    )
     right.download_button(
         "Скачать results.csv", results_csv(scored), "results.csv", "text/csv"
     )
@@ -208,10 +234,13 @@ def show_risks(scored, accounts):
     )
     levels = st.multiselect(
         "Уровень риска",
-        ["высокий", "средний", "низкий"],
+        LEVELS,
         key="levels",
         placeholder="Выберите уровень",
     )
+    if not levels:
+        ask_for_level()
+        return
     is_transfer = subject == "Операции"
     table = scored if is_transfer else accounts
     table = table[table["level"].isin(levels)]
@@ -231,6 +260,20 @@ def show_risks(scored, accounts):
         show_risk_row(row, is_transfer, account_scores)
 
 
+def ask_for_level():
+    """Все уровни убраны: список пуст, пока аналитик не выберет, что показать."""
+    with st.container(border=True):
+        st.subheader("Какой уровень риска показать?")
+        for column, level in zip(st.columns(len(LEVELS)), LEVELS):
+            column.button(
+                level.capitalize(),
+                key="choose {}".format(level),
+                on_click=choose_levels,
+                args=([level],),
+                use_container_width=True,
+            )
+
+
 def choose_marked(table, is_transfer):
     """Отмеченные операции или счета, если аналитик хочет видеть только их."""
     accounts = st.session_state["marked_accounts"]
@@ -242,8 +285,7 @@ def choose_marked(table, is_transfer):
         chosen = table["account"].isin(accounts)
     if not chosen.any():
         return None
-    label = "Только отмеченные для проверки: {}".format(int(chosen.sum()))
-    if st.checkbox(label, key="only marked {}".format(is_transfer)):
+    if st.checkbox("Показать только отмеченные", key="only marked {}".format(is_transfer)):
         return table[chosen]
     return None
 
@@ -323,6 +365,7 @@ def prepare_state(raw):
         st.session_state["marked_accounts"] = set()
         st.session_state["marked_transfers"] = set()
         st.session_state.pop("account", None)
+        st.session_state["graph_open"] = False
     defaults = {
         "screen": SCREENS[0],
         "subject": "Операции",
@@ -330,12 +373,13 @@ def prepare_state(raw):
     }
     for name, value in defaults.items():
         # Streamlit забывает выбор на скрытом экране, поэтому сохраняем его сами.
-        st.session_state[name] = st.session_state.get(name) or value
+        st.session_state[name] = st.session_state.get(name, value)
+    st.session_state["last_screen"] = st.session_state["screen"]
 
 
 def main():
     st.set_page_config(page_title="TRACE Lite", layout="wide")
-    widen_click_areas()
+    apply_styles()
     st.title("TRACE Lite")
     st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
 
@@ -354,12 +398,18 @@ def main():
 
     prepare_state(raw)
     screen = st.segmented_control(
-        "Экран", SCREENS, key="screen", label_visibility="collapsed"
+        "Экран",
+        SCREENS,
+        key="screen",
+        label_visibility="collapsed",
+        on_change=change_screen,
     )
-    if screen == "Риски":
-        show_risks(scored, accounts)
-    elif screen == "Граф":
+    if st.session_state["graph_open"]:
+        screen = "Граф"
+        st.button("← Назад к рискам", on_click=close_graph)
         show_graph(transactions, findings, accounts)
+    elif screen == "Риски":
+        show_risks(scored, accounts)
     elif screen == "Находки":
         show_findings(transactions, findings)
     else:
