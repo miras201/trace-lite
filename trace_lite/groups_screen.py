@@ -29,6 +29,7 @@ def open_group_account(chart_key):
         if point.get("customdata"):
             data = point["customdata"]
             open_account(data[0])
+            st.session_state["account_clicked"] = True
             return
 
 
@@ -152,7 +153,11 @@ def _show_first_to_check(group, accounts):
             )
 
 
+@st.fragment
 def _show_figure(transactions, group, number, accounts):
+    """Фрагмент: размер меняется без перерисовки всей страницы."""
+    if st.session_state.pop("account_clicked", False):
+        st.rerun()
     roles = dict(group.roles)
     for account, label in account_labels().items():
         roles[account] = "<br>".join(filter(None, [roles.get(account), label]))

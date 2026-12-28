@@ -96,38 +96,14 @@ STYLES = """
 [data-testid="stMultiSelect"] span:has(> button[aria-label^="Remove"]) {
     overflow: visible;
 }
+.st-key-warm-up {
+    display: none;
+}
 </style>
 """
 
-SCROLL_TO_TOP = """
-<script>
-/* Streamlit может выполнить скрипт повторно, поэтому номер запоминается. */
-if (window.traceLiteScroll !== "{0}") {{
-    window.traceLiteScroll = "{0}";
-    for (const delay of [0, 150, 500]) {{
-        setTimeout(() => {{
-            const page = document.querySelector('[data-testid="stMain"]');
-            if (page) {{ page.scrollTo(0, 0); }}
-        }}, delay);
-    }}
-}}
-</script>
-"""
-
-
 def apply_styles():
     st.html(STYLES)
-
-
-def scroll_to_top_on_new_screen(screen):
-    """Streamlit оставляет прокрутку от прошлого экрана, поэтому поднимаем сами."""
-    if st.session_state.get("shown_screen") != screen:
-        st.session_state["shown_screen"] = screen
-        st.session_state["scrolls"] = time.time_ns()
-    st.html(
-        SCROLL_TO_TOP.format(st.session_state["scrolls"]),
-        unsafe_allow_javascript=True,
-    )
 
 
 START_DOWNLOAD = """

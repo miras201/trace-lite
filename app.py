@@ -12,6 +12,13 @@ from trace_lite.graph_screen import show_graph
 from trace_lite.groups import find_groups
 from trace_lite.groups_screen import show_groups
 from trace_lite.loader import LoadError, load_transactions, summarize
+from trace_lite.navigation import (
+    FIRST_SCREEN,
+    SCREENS,
+    keep_scroll,
+    navigate,
+    warm_up_charts,
+)
 from trace_lite.notes import note_button, show_notes_panel
 from trace_lite.quality_screen import show_quality
 from trace_lite.reviews import (
@@ -27,13 +34,12 @@ from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
-from trace_lite.ui import apply_styles, card_html, scroll_to_top_on_new_screen
+from trace_lite.ui import apply_styles, card_html
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
-SCREENS = ["Данные", "Риски", "Группы", "Находки", "Качество"]
 LEVELS = ["высокий", "средний", "низкий"]
 
 
@@ -403,7 +409,7 @@ def is_demo(raw):
     return raw.splitlines() == DEMO_FILE.read_bytes().splitlines()
 
 
-def prepare_state(raw):
+def prepare_state(raw, accounts, groups):
     """Начальные значения. У каждого файла свои отметки и выбранный счёт."""
     file_id = sha256(raw).hexdigest()
     if st.session_state.get("file_id") != file_id:
@@ -412,13 +418,14 @@ def prepare_state(raw):
         st.session_state["graph_open"] = False
         st.session_state["group"] = None
     defaults = {
-        "screen": SCREENS[0],
+        "screen": FIRST_SCREEN,
         "subject": "Операции",
         "levels": ["высокий", "средний"],
     }
     for name, value in defaults.items():
         # Streamlit забывает выбор на скрытом экране, поэтому сохраняем его сами.
         st.session_state[name] = st.session_state.get(name, value)
+    navigate(accounts, groups)
     st.session_state["last_screen"] = st.session_state["screen"]
 
 
@@ -442,7 +449,7 @@ def main():
         return
     transactions = result.transactions
 
-    prepare_state(raw)
+    prepare_state(raw, accounts, groups)
     screen = st.segmented_control(
         "Экран",
         SCREENS,
@@ -450,23 +457,24 @@ def main():
         label_visibility="collapsed",
         on_change=change_screen,
     )
-    if st.session_state["graph_open"]:
+    keep_scroll()
+    is_graph = st.session_state["graph_open"]
+    if is_graph:
         back = "← Назад к группе" if screen == "Группы" else "← Назад к рискам"
-        screen = "Граф"
         st.button(back, on_click=close_graph)
         show_graph(transactions, findings, scored, accounts, groups, file_name)
     elif screen == "Риски":
         show_risks(scored, accounts, file_name)
     elif screen == "Группы":
         show_groups(transactions, groups, accounts)
-        screen = "Группы {}".format(st.session_state["group"])
     elif screen == "Находки":
         show_findings(transactions, findings)
     elif screen == "Качество":
         show_quality(file_name, transactions, scored, is_demo(raw))
     else:
         show_data(result)
-    scroll_to_top_on_new_screen(screen)
+    if not is_graph:
+        warm_up_charts()
 
 
 main()
