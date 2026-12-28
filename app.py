@@ -20,7 +20,6 @@ from trace_lite.navigation import (
     navigate,
     warm_up_charts,
 )
-from trace_lite.notes import note_button, show_notes_panel
 from trace_lite.page_facts import (
     data_facts,
     findings_facts,
@@ -41,14 +40,13 @@ from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
-from trace_lite.ui import apply_styles, card_html, start_download
+from trace_lite.ui import apply_styles, card_html, download_excel
 from trace_lite.worklist import build_worklist
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
-EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 LEVELS = ["высокий", "средний", "низкий"]
 
 
@@ -64,7 +62,6 @@ def read_source():
 
 def show_data(result):
     remember_page("Данные", data_facts, result)
-    note_button("Данные")
     summary = summarize(result.transactions)
     left, middle, right = st.columns(3)
     left.metric("Транзакций", format_number(summary["transactions"]))
@@ -239,7 +236,6 @@ def show_risk_row(row, is_transfer, account_scores):
             args=args,
             use_container_width=True,
         )
-        note_button("Риски → карточка {}".format(row[0]), action)
         if opened:
             # Список обновляется отдельно от страницы, а граф это новый экран.
             st.rerun()
@@ -252,22 +248,22 @@ def download_worklist(scored, accounts, groups, findings, file_name):
         "marked_transfers": st.session_state["marked_transfers"],
     }
     source = "{}, операций: {}".format(file_name, format_number(len(scored)))
-    try:
-        data = build_worklist(scored, accounts, groups, findings, review, source)
-    except ImportError:
-        st.error(
-            "Нет библиотеки для Excel. В папке проекта выполните команду "
-            "pip install -r requirements.txt и запустите сайт заново."
-        )
-        return
-    start_download(data, "worklist.xlsx", EXCEL_TYPE)
+    download_excel(
+        "worklist.xlsx",
+        build_worklist,
+        scored,
+        accounts,
+        groups,
+        findings,
+        review,
+        source,
+    )
 
 
 @st.fragment
 def show_risks(scored, accounts, groups, findings, file_name):
     """Фрагмент: при листании обновляется только список, а не вся страница."""
     remember_page("Риски", risks_facts, scored, accounts, scored.head(0), "ничего")
-    note_button("Риски → весь экран")
     left, middle, checked, done, right = st.columns([1, 1, 1, 1, 1.2])
     left.metric("Операций 70+", int((scored["risk_score"] >= HIGH).sum()))
     middle.metric("Счетов 70+", int((accounts["risk_score"] >= HIGH).sum()))
@@ -374,7 +370,6 @@ def choose_marked(table, is_transfer):
 
 
 def show_findings(transactions, findings):
-    note_button("Находки")
     if not findings:
         empty = pd.DataFrame()
         remember_page("Находки", findings_facts, [], empty, "", len(transactions))
@@ -486,8 +481,6 @@ def main():
     st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
     st.caption("Версия {}".format(VERSION))
 
-    show_notes_panel()
-    note_button("Верх страницы → заголовок и загрузка файла")
     file_name, raw = read_source()
     if raw is None:
         st.info("Загрузите CSV-файл или включите демо-файл.")

@@ -18,6 +18,7 @@ from trace_lite.rules import RULE_NAMES
 from trace_lite.text import first_up, format_number, plural
 
 BY_PROGRAM = "Ответ программы, без ИИ."
+EXPLAIN = "Объясни этот счёт"
 NOTHING_FOUND = (
     "Не нашёл этого на странице «{}». Спросите конкретнее: например, про сумму, "
     "счёт, схему или правило."
@@ -157,7 +158,7 @@ def _quality(facts):
 
 def _graph(facts):
     answers = {
-        "Почему такой риск?": "{}, риск {} из 100: {}.".format(
+        EXPLAIN: "{}, риск {} из 100: {}.".format(
             facts["открыт счёт"], facts["оценка риска из 100"], "; ".join(facts["признаки"])
         )
     }

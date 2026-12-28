@@ -1,9 +1,6 @@
-"""Единый вид чисел, времени и таблиц во всём приложении."""
+"""Единый вид чисел и времени во всём приложении."""
 
 import re
-
-# С этих знаков в Excel начинается формула.
-FORMULA_SIGNS = ("=", "+", "-", "@")
 
 
 def format_number(value):
@@ -41,18 +38,3 @@ def plural(number, one, few, many):
 def keep_numbers_whole(text):
     """Неразрывные пробелы: «207 700 ₸» не разбивается на две строки."""
     return re.sub(r"(?<=\d) (?=\d{3}|₸)", "\u00a0", text)
-
-
-def excel_csv(table, text_columns):
-    """CSV, который сразу открывается в Excel.
-
-    text_columns: колонки с чужим текстом, он не должен сработать как формула.
-    """
-    table = table.copy()
-    for name in text_columns:
-        table[name] = table[name].map(_without_formula)
-    return table.to_csv(index=False, sep=";", lineterminator="\n").encode("utf-8-sig")
-
-
-def _without_formula(value):
-    return "'" + value if value.startswith(FORMULA_SIGNS) else value

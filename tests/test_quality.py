@@ -1,9 +1,10 @@
 """Экран «Качество» и подсчёт ошибок."""
 
-import csv
 import io
+from datetime import datetime
 
 import pytest
+from openpyxl import load_workbook
 
 from tests.conftest import DEMO_FILE
 from tests.test_app import open_demo
@@ -14,7 +15,7 @@ from trace_lite.quality import (
     RESULTS,
     check,
     compare,
-    comparison_csv,
+    comparison_book,
     file_bytes,
     known_file,
     read_answers,
@@ -53,12 +54,15 @@ def test_every_mistake_is_explained(name):
 
 def test_comparison_file_has_every_result():
     quality = check("control")
-    text = comparison_csv(quality).decode("utf-8-sig")
-    rows = list(csv.DictReader(io.StringIO(text), delimiter=";"))
+    sheet = load_workbook(io.BytesIO(comparison_book(quality))).active
+    header, *lines = sheet.iter_rows(values_only=True)
+    rows = [dict(zip(header, line)) for line in lines]
     counts = {name: 0 for name in RESULTS.values()}
     for row in rows:
         counts[row["Что вышло"]] += 1
     assert list(counts.values()) == [56, 3, 9, 932]
+    assert all(isinstance(row["Дата и время"], datetime) for row in rows)
+    assert sheet.column_dimensions["F"].width >= 16
 
 
 def test_check_file_is_recognized_with_windows_line_ends():
