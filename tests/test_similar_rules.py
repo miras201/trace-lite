@@ -50,6 +50,14 @@ def test_two_steps_are_not_a_chain():
     assert matches(rows, "chain") == set()
 
 
+def test_large_transfers_in_a_row_do_not_excuse_each_other():
+    """У счёта мало других операций, и части схемы не должны стать обычными."""
+    rows = [("10:0{}".format(n), "A", "M{}".format(n), 200000) for n in range(4)]
+    rows += [("2{}:00".format(n), "M{}".format(n), "Z", 170000) for n in range(4)]
+    assert matches(rows, "split_merge") == {SIMILAR}
+    assert high(rows) == {"X{}".format(n) for n in range(8)}
+
+
 def test_collector_with_several_withdrawals():
     rows = [("0{}:00".format(n), "P{}".format(n), "BOX", 30000) for n in range(6)]
     rows += [("1{}:00".format(n), "BOX", "Z{}".format(n), 56000) for n in range(3)]

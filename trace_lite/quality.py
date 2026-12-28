@@ -16,7 +16,7 @@ from trace_lite.scoring import HIGH, score_file
 from trace_lite.text import excel_csv
 
 FOLDER = Path(__file__).parent.parent / "data" / "check"
-CHECK_FILES = ("hard_1", "hard_2", "test_3")
+CHECK_FILES = ("hard_1", "hard_2", "test_3", "control")
 
 SCHEME_KIND = "Операции из схем"
 ORDINARY_KIND = "Обычные операции"
