@@ -5,9 +5,9 @@ from html import escape
 
 import streamlit as st
 
-from trace_lite.ai_client import AiError, KeyProblem, explain
+from trace_lite.ai_client import AiError, explain
 from trace_lite.ai_facts import LABEL, Labels, find_label
-from trace_lite.ai_key import ask_for_key, find_key, forget_key
+from trace_lite.ai_key import find_key
 from trace_lite.chat import (
     GRAPH,
     MAX_QUESTION,
@@ -109,9 +109,6 @@ def _show_panel(scores, transfers):
     )
     if key:
         st.caption("Черновик ИИ. Номера и числа сверены с данными.")
-    else:
-        with st.expander("Сейчас отвечает программа. Подключить ИИ"):
-            ask_for_key()
     question = st.session_state.pop("chat_question", None) or typed
     if not question:
         return
@@ -186,8 +183,6 @@ def _explain_account(ready, key):
 
 
 def _instead_of_ai(reply, problem):
-    if isinstance(problem, KeyProblem):
-        forget_key()
     reply.note = "{} Пока ответила программа.".format(problem)
     return reply
 

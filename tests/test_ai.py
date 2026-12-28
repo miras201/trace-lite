@@ -193,15 +193,15 @@ def test_lying_answer_is_asked_again_and_then_refused(monkeypatch, facts):
         (Response(401), KeyProblem, "ключ"),
         (Response(400, message="API key not valid"), KeyProblem, "ключ"),
         (Response(400, message="User location is not supported"), AiError, "стране"),
-        (requests.ConnectionError("key=secret"), AiError, "интернет"),
+        (requests.ConnectionError("key=my-own-key"), AiError, "интернет"),
         (requests.Timeout(), AiError, "долго"),
     ],
 )
 def test_errors_are_explained(monkeypatch, facts, response, error, words):
     gemini(monkeypatch, *[response] * len(ai_client.MODELS))
     with pytest.raises(error, match=words) as caught:
-        explain(facts("ACC0200"), "secret")
-    assert "secret" not in str(caught.value)
+        explain(facts("ACC0200"), "my-own-key")
+    assert "my-own-key" not in str(caught.value)
 
 
 def test_limit_is_reported_after_both_models(monkeypatch, facts):
@@ -229,7 +229,8 @@ def test_application_works_without_key(monkeypatch):
     app = open_explanation()
     assert "риск 100 из 100" in last_reply(app).text
     assert last_reply(app).note == BY_PROGRAM
-    assert app.text_input[0].label == "Ключ Gemini"
+    assert not app.text_input
+    assert not any("ключ" in text.value.lower() for text in [*app.markdown, *app.caption])
     assert not app.exception
 
 

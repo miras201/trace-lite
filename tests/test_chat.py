@@ -262,7 +262,7 @@ def test_chat_before_file_and_without_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     app = AppTest.from_file(str(APP), default_timeout=60).run()
     click(app, "Спросить")
-    assert app.text_input[0].label == "Ключ Gemini"
+    assert not app.text_input
     assert not app.exception
 
 
