@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 
 from trace_lite import VERSION
+from trace_lite.text import excel_csv
 
 FOLDER = Path(__file__).parent.parent / "reviews"
 
@@ -21,8 +22,6 @@ NOT_ENOUGH = "Не хватает данных"
 OUTCOMES = [CONTINUE, ORDINARY, NOT_ENOUGH]
 
 MARKED = "отмечен"
-# С этих знаков в Excel начинается формула.
-FORMULA_SIGNS = ("=", "+", "-", "@")
 
 
 def open_review(file_id):
@@ -148,12 +147,4 @@ def review_csv(scored, accounts, file_name):
     table["Причины"] = table["Причины"].str.replace("\n", "; ")
     table["Файл"] = file_name
     table["Версия правил"] = VERSION
-    for name in ("Номер", "Комментарий", "Файл"):
-        table[name] = table[name].map(_plain_text)
-    # Точка с запятой и метка UTF-8: так файл сразу открывается в Excel.
-    return table.to_csv(index=False, sep=";", lineterminator="\n").encode("utf-8-sig")
-
-
-def _plain_text(value):
-    """Чужой текст в таблице не должен сработать как формула."""
-    return "'" + value if value.startswith(FORMULA_SIGNS) else value
+    return excel_csv(table, ("Номер", "Комментарий", "Файл"))

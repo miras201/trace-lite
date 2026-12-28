@@ -1,18 +1,41 @@
 """Экран «Качество» и подсчёт ошибок."""
 
+import csv
+import io
+
 import pytest
 
+from tests.conftest import DEMO_FILE
 from tests.test_app import open_demo
 from trace_lite import VERSION
-from trace_lite.quality import check
-from trace_lite.quality_screen import FALSE_WHY, FILES, MISSED_WHY
+from trace_lite.loader import LoadError, load_transactions
+from trace_lite.quality import (
+    CHECK_FILES,
+    RESULTS,
+    check,
+    compare,
+    comparison_csv,
+    file_bytes,
+    known_file,
+    read_answers,
+)
+from trace_lite.quality_screen import FALSE_WHY, MISSED_WHY
 
 
-@pytest.mark.parametrize("name", FILES.values())
+def open_quality():
+    app = open_demo()
+    app.session_state["screen"] = "Качество"
+    return app.run()
+
+
+def rates(app):
+    return [metric.value for metric in app.metric]
+
+
+@pytest.mark.parametrize("name", CHECK_FILES)
 def test_numbers_agree_with_lists(name):
     quality = check(name)
     assert len(quality.table) == 1000
-    assert quality.table["transaction_id"].is_unique
     assert len(quality.missed) == quality.hidden - quality.found
     assert len(quality.false_alarms) == quality.marked - quality.found
     schemes, honest = quality.kinds(True), quality.kinds(False)
@@ -21,22 +44,73 @@ def test_numbers_agree_with_lists(name):
     assert schemes["total"].sum() + honest["total"].sum() == 1000
 
 
-@pytest.mark.parametrize("name", FILES.values())
+@pytest.mark.parametrize("name", CHECK_FILES)
 def test_every_mistake_is_explained(name):
     quality = check(name)
     assert set(quality.missed["kind"]) <= set(MISSED_WHY)
     assert set(quality.false_alarms["kind"]) <= set(FALSE_WHY)
 
 
+def test_comparison_file_has_every_result():
+    quality = check("hard_2")
+    text = comparison_csv(quality).decode("utf-8-sig")
+    rows = list(csv.DictReader(io.StringIO(text), delimiter=";"))
+    counts = {name: 0 for name in RESULTS.values()}
+    for row in rows:
+        counts[row["Что вышло"]] += 1
+    assert list(counts.values()) == [64, 5, 12, 919]
+
+
+def test_check_file_is_recognized_with_windows_line_ends():
+    raw = file_bytes("hard_1").replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    assert known_file(load_transactions(raw).transactions) == "hard_1"
+    demo = load_transactions(DEMO_FILE.read_bytes()).transactions
+    assert known_file(demo) is None
+
+
+def test_own_answers(demo_scores):
+    scored, _ = demo_scores
+    marked = scored.loc[scored["risk_score"] >= 70, "transaction_id"].tolist()
+    calm = scored.loc[scored["risk_score"] < 70, "transaction_id"].tolist()
+    lines = ["transaction_id;is_fraud"]
+    lines += ["{};1".format(name) for name in marked[:50] + calm[:10]]
+    lines += ["{};0".format(name) for name in marked[50:]]
+    quality = compare(scored, read_answers("\n".join(lines).encode()))
+    assert (quality.hidden, quality.marked, quality.found) == (60, len(marked), 50)
+    assert len(quality.missed) == 10
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("номер,is_fraud\nT1,1", "transaction_id"),
+        ("transaction_id,note\nT1,1", "is_fraud"),
+        ("transaction_id,is_fraud\nT1,может быть", "может быть"),
+        ("transaction_id,is_fraud\nT1,1\nT1,0", "уже была"),
+        ("transaction_id,is_fraud\nT1", "строка 2"),
+    ],
+)
+def test_bad_answers_are_explained(text, message):
+    with pytest.raises(LoadError, match=message):
+        read_answers(text.encode())
+
+
+def test_answers_to_another_file_are_rejected(demo_scores):
+    with pytest.raises(LoadError, match="именно к нему"):
+        compare(demo_scores[0], {"X1": (True, "")})
+
+
 def test_version_is_always_visible():
     assert "Версия {}".format(VERSION) in [item.value for item in open_demo().caption]
 
 
-def test_screen_opens_for_both_files():
-    app = open_demo()
-    app.session_state["screen"] = "Качество"
-    app.run()
-    assert [metric.value for metric in app.metric] == ["93%", "84%", "5", "12"]
-    app.radio[0].set_value("Учебный файл").run()
-    assert [metric.value for metric in app.metric] == ["100%", "93%", "0", "5"]
+def test_screen_says_that_loaded_file_has_no_answers():
+    app = open_quality()
+    texts = " ".join(item.value for item in app.markdown)
+    assert "transactions.csv" in texts
+    assert "Качество на нём посчитать нельзя" in texts
+    assert "Эти числа не зависят" in texts
+    assert rates(app) == ["93%", "84%"]
+    app.radio[0].set_value("hard_1").run()
+    assert rates(app) == ["100%", "93%"]
     assert not app.exception

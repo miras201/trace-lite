@@ -1,23 +1,42 @@
 """Экран «Качество»: сравнение оценок с известными ответами."""
 
+from html import escape
+
 import pandas as pd
 import streamlit as st
 
+from trace_lite.loader import LoadError
 from trace_lite.notes import note_button
-from trace_lite.quality import check, file_bytes
+from trace_lite.quality import (
+    CHECK_FILES,
+    check,
+    compare,
+    comparison_csv,
+    file_bytes,
+    known_file,
+    read_answers,
+)
 from trace_lite.text import format_money, format_number, plural
 from trace_lite.ui import card_html
 
-FILES = {
-    "Отложенный файл": "hard_2",
-    "Учебный файл": "hard_1",
+CAPTIONS = {
+    "hard_2": "Отложенный: правила под него не настраивали, это честная проверка",
+    "hard_1": "Учебный: по нему правила настраивали, поэтому результат выше",
 }
-CAPTIONS = [
-    "hard_2.csv: правила под него не настраивали, это честная проверка",
-    "hard_1.csv: по нему правила настраивали, поэтому результат выше",
-]
+# Каждая карточка раскрывает не больше стольких операций, остальные в CSV.
+MAX_OPERATIONS = 20
 
-# Почему система ошибается: разобрали каждый случай в этих двух файлах.
+MISSED_MEANING = (
+    "Операция на самом деле из схемы, но система поставила ей риск ниже 70. "
+    "Аналитик мог бы её не заметить."
+)
+FALSE_MEANING = (
+    "Операция честная, но похожа на схему, и система поставила ей риск 70 или выше. "
+    "Например, друзья вернули долг, а это выглядит как сбор денег. Аналитик потратит "
+    "время на проверку и увидит, что всё в порядке."
+)
+
+# Почему система ошибается: разобрали каждый случай в двух проверочных файлах.
 MISSED_WHY = {
     "Разделили и собрали": (
         "Счёт отправил четыре крупных перевода подряд, а других операций у него мало. "
@@ -25,8 +44,8 @@ MISSED_WHY = {
         "схемы, где деньги собрали на одном счёте, она нашла."
     ),
     "Сборщик": (
-        "Первый платёж пришёл почти на сутки раньше остальных, и система начала считать сбор "
-        "со следующего."
+        "Первый платёж пришёл почти на сутки раньше остальных, и система начала "
+        "считать сбор со следующего."
     ),
 }
 FALSE_WHY = {
@@ -37,8 +56,8 @@ FALSE_WHY = {
         "Крупная сумма новому получателю. Кто кому родственник, по переводам не видно."
     ),
     "Друзья вернули долг": (
-        "Много людей прислали деньги на один счёт, а через несколько дней с него ушла почти "
-        "такая же сумма. Так же выглядит счёт-сборщик."
+        "Много людей прислали деньги на один счёт, а через несколько дней с него ушла "
+        "почти такая же сумма. Так же выглядит счёт-сборщик."
     ),
     "Обычные операции": (
         "Обычный перевод оказался рядом с тем, что похоже на сбор денег: на тот же "
@@ -52,88 +71,190 @@ def _check(name):
     return check(name)
 
 
-def show_quality():
+@st.cache_data(show_spinner=False)
+def _known_file(transactions):
+    return known_file(transactions)
+
+
+def show_quality(file_name, transactions, scored):
     note_button("Качество → весь экран")
     st.write(
-        "Насколько часто система права? В двух вымышленных файлах команда спрятала "
-        "схемы и честные операции, которые на них похожи. Система ответов не видит. "
-        "Здесь её оценки сравниваются с ответами."
+        "Экран показывает, насколько часто система права. Для этого её отметки "
+        "(риск 70 и выше) сравниваются с правильными ответами: какие операции на "
+        "самом деле из схем."
     )
-    title = st.radio("Проверочный файл", list(FILES), captions=CAPTIONS, horizontal=True)
-    name = FILES[title]
-    quality = _check(name)
-    _show_numbers(quality)
-    _show_mistakes("Пропустили", quality.missed, quality.kinds(True), MISSED_WHY)
-    _show_mistakes(
-        "Отметили зря", quality.false_alarms, quality.kinds(False), FALSE_WHY
-    )
-    _show_kinds(quality)
-    st.subheader("Посмотреть самому")
-    st.write(
-        "Скачайте файл и загрузите его вверху страницы: схемы появятся на экранах "
-        "«Риски» и «Группы»."
-    )
+    loaded = _known_file(transactions)
+    quality = None
+    if loaded is None:
+        quality = _own_answers(file_name, scored)
+    if quality is not None:
+        _show_result(file_name, quality, explained=False)
+        return
+    name = _choose_check_file(loaded)
+    _show_result("{}.csv".format(name), _check(name), explained=True)
     st.download_button(
-        "Скачать {}.csv".format(name),
+        "Скачать операции {}.csv".format(name),
         file_bytes(name),
         "{}.csv".format(name),
         "text/csv",
         on_click="ignore",
     )
+    st.write(
+        "Это 1 000 вымышленных операций, такой же файл, как для загрузки вверху "
+        "страницы. Результатов и ответов в нём нет. Загрузите его, чтобы увидеть "
+        "спрятанные схемы на экранах «Риски» и «Группы»."
+    )
     st.caption(
-        "Схемы придумала команда, поэтому на настоящих данных результат может быть "
-        "хуже. Ответы к файлу организаторов есть только у жюри."
+        "Схемы придумала команда, поэтому на настоящих данных результат может быть хуже."
     )
 
 
+def _own_answers(file_name, scored):
+    """Ответы к загруженному файлу, если они есть у пользователя."""
+    with st.container(border=True):
+        st.write("**Загружен файл:** `{}`".format(file_name.replace("`", "'")))
+        st.write(
+            "Качество на нём посчитать нельзя: система не знает, какие операции "
+            "в нём на самом деле из схем. Если у вас есть ответы, загрузите их."
+        )
+        uploaded = st.file_uploader(
+            "Ответы к этому файлу: CSV с колонками transaction_id и is_fraud "
+            "(1 из схемы, 0 честная)",
+            type="csv",
+            key="answers {}".format(st.session_state["file_id"]),
+        )
+        if uploaded is None:
+            return None
+        try:
+            return compare(scored, read_answers(uploaded.getvalue()))
+        except LoadError as error:
+            st.error(str(error))
+            return None
+
+
+def _choose_check_file(loaded):
+    if loaded is None:
+        st.subheader("Проверка на файлах с ответами")
+        st.write(
+            "Команда придумала два файла и спрятала в них схемы и честные операции, "
+            "которые на них похожи. Ответы к ним известны. **Эти числа не зависят от "
+            "файла, который загружен вверху страницы.**"
+        )
+    else:
+        st.info("Загружен {}.csv. Ответы к нему известны, результат ниже.".format(loaded))
+    return st.radio(
+        "Проверочный файл",
+        CHECK_FILES,
+        index=CHECK_FILES.index(loaded) if loaded else 0,
+        format_func="{}.csv".format,
+        captions=[CAPTIONS[name] for name in CHECK_FILES],
+        key="check file {}".format(st.session_state["file_id"]),
+    )
+
+
+def _show_result(file_name, quality, explained):
+    """explained: файл наш, и причины ошибок в нём уже разобраны."""
+    st.header("Результат на {}".format(file_name))
+    _show_numbers(quality)
+    _show_mistakes(
+        "Пропустили",
+        MISSED_MEANING,
+        quality.missed,
+        quality.kinds(True),
+        MISSED_WHY if explained else {},
+    )
+    _show_mistakes(
+        "Отметили зря",
+        FALSE_MEANING,
+        quality.false_alarms,
+        quality.kinds(False),
+        FALSE_WHY if explained else {},
+    )
+    if len(quality.kinds(True)) > 1:
+        _show_kinds(quality)
+    st.subheader("Скачать")
+    st.download_button(
+        "Скачать сравнение с ответами",
+        comparison_csv(quality),
+        "comparison.csv",
+        "text/csv",
+        type="primary",
+        on_click="ignore",
+    )
+    st.write(
+        "Таблица для Excel: по каждой операции видно оценку системы, правильный ответ "
+        "и что вышло: нашли верно, пропустили, отметили зря или верно не тронули."
+    )
+
+
+RESULT_CARD = (
+    '<div style="border: 1px solid #E5E7EB; border-left: 5px solid {}; '
+    'border-radius: 8px; padding: 12px 14px;">'
+    '<div style="font-size: 30px; line-height: 1.2;">{}</div>'
+    '<div style="font-weight: 600;">{}</div><div>{}</div></div>'
+)
+
+
 def _show_numbers(quality):
+    missed = quality.hidden - quality.found
     false_alarms = quality.marked - quality.found
-    honest = len(quality.table) - quality.hidden
-    first, second, third, fourth = st.columns(4)
-    first.metric("Нашли из схем", "{:.0%}".format(quality.recall))
-    second.metric("Верных отметок", "{:.0%}".format(quality.precision))
-    third.metric("Пропустили", quality.hidden - quality.found)
-    fourth.metric("Отметили зря", false_alarms)
-    share = "{:.1f}%".format(100 * false_alarms / honest).replace(".", ",")
-    st.markdown(
-        "- **Полнота (recall):** в схемах спрятано {} {}, система нашла {}.\n"
-        "- **Точность (precision):** система отметила {} {}, из них {} действительно "
-        "из схем.\n"
-        "- **Ложные тревоги:** зря отмечено {} честных операций из {}.".format(
+    calm = len(quality.table) - quality.hidden - false_alarms
+    cards = [
+        ("#0F9D6B", quality.found, "Нашли верно", "Из схемы, и система отметила"),
+        ("#C62F3B", missed, "Пропустили", "Из схемы, но система не отметила"),
+        ("#E08A00", false_alarms, "Отметили зря", "Честные, но система отметила"),
+        ("#94A3B8", calm, "Верно не тронули", "Честные, и система не отметила"),
+    ]
+    st.html(
+        '<div style="display: grid; gap: 12px; '
+        'grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));">{}</div>'.format(
+            "".join(
+                RESULT_CARD.format(color, format_number(number), title, text)
+                for color, number, title, text in cards
+            )
+        )
+    )
+    left, right = st.columns(2)
+    left.metric("Полнота (recall)", "{:.0%}".format(quality.recall))
+    left.write(
+        "Нашли {} из {} {}, которые на самом деле из схем.".format(
+            quality.found,
             quality.hidden,
-            _operations(quality.hidden),
-            quality.found,
+            plural(quality.hidden, "операции", "операций", "операций"),
+        )
+    )
+    right.metric("Точность (precision)", "{:.0%}".format(quality.precision))
+    right.write(
+        "Из {} {} системы верны {}.".format(
             quality.marked,
-            _operations(quality.marked),
+            plural(quality.marked, "отметки", "отметок", "отметок"),
             quality.found,
-            share,
-            format_number(honest),
         )
     )
 
 
-def _operations(number):
-    return plural(number, "операция", "операции", "операций")
-
-
-def _show_mistakes(title, mistakes, kinds, why):
+def _show_mistakes(title, meaning, mistakes, kinds, why):
     st.subheader("{}: {}".format(title, len(mistakes)))
+    st.write(meaning)
     if mistakes.empty:
         st.write("В этом файле таких ошибок нет.")
         return
     totals = dict(zip(kinds["kind"], kinds["total"]))
-    counts = mistakes["kind"].value_counts()
-    for kind, count in counts.items():
+    for kind, count in mistakes["kind"].value_counts().items():
         with st.container(border=True):
-            st.markdown(
-                "**{}**, {}: {} из {}".format(kind, title.lower(), count, totals[kind])
+            st.html(
+                "<b>{}</b>, {}: {} из {}".format(
+                    escape(kind), title.lower(), count, format_number(totals[kind])
+                )
             )
             if kind in why:
-                st.write(why[kind])
+                st.write("Почему: {}".format(why[kind]))
             with st.expander("Операции и что увидела система"):
                 rows = mistakes[mistakes["kind"] == kind].sort_values("timestamp")
-                for row in rows.itertuples(index=False):
+                for row in rows.head(MAX_OPERATIONS).itertuples(index=False):
                     st.html(_operation_html(row))
+                if count > MAX_OPERATIONS:
+                    st.write("Остальные есть в файле сравнения, кнопка внизу.")
 
 
 def _operation_html(row):

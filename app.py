@@ -458,7 +458,7 @@ def main():
     elif screen == "Находки":
         show_findings(transactions, findings)
     elif screen == "Качество":
-        show_quality()
+        show_quality(file_name, transactions, scored)
     else:
         show_data(result)
     scroll_to_top_on_new_screen(screen)
