@@ -165,10 +165,31 @@ SCRIPT = """
     /* 4. Новый ответ печатается. Место под весь текст занято сразу, поэтому кнопки
        под ним не прыгают. Нажатие на ответ показывает его целиком. */
     const typed = new Set();
+    /* Длинный ответ видно с начала, вместе с вопросом. Streamlit сам прокручивает к
+       концу, поэтому держим место, пока ответ печатается или пока человек не покрутит. */
+    const showStart = (bubble) => {
+        const talk = bubble.closest(".st-key-chat-talk");
+        const question = [...talk.querySelectorAll(".trace-question")].at(-1);
+        let isFree = false;
+        const release = () => { isFree = true; };
+        for (const name of ["wheel", "touchstart", "pointerdown"]) {
+            talk.addEventListener(name, release, {once: true, passive: true});
+        }
+        const until = now() + 2000;
+        const hold = () => {
+            if (isFree || !question.isConnected || now() > until) { return; }
+            const shift = question.getBoundingClientRect().top - talk.getBoundingClientRect().top;
+            if (Math.abs(shift) > 1) { talk.scrollTop += shift; }
+            requestAnimationFrame(hold);
+        };
+        hold();
+    };
+
     const type = (bubble) => {
         const id = bubble.dataset.answer;
         if (typed.has(id)) { return; }
         typed.add(id);
+        showStart(bubble);
         if (calm.matches) { return; }
         const html = bubble.innerHTML;
         const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);

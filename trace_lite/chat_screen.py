@@ -11,6 +11,7 @@ from trace_lite.ai_key import find_key
 from trace_lite.chat import (
     GRAPH,
     MAX_QUESTION,
+    OFF_TOPIC,
     Reply,
     ask,
     asks_to_explain,
@@ -19,6 +20,7 @@ from trace_lite.chat import (
     quick_reply,
 )
 from trace_lite.chat_window import prepare_window
+from trace_lite.known_questions import page_summary
 from trace_lite.local_answers import (
     BY_PROGRAM,
     EXPLAIN,
@@ -27,6 +29,8 @@ from trace_lite.local_answers import (
 )
 from trace_lite.page_facts import explanation_facts, page_facts, page_title
 from trace_lite.text import keep_numbers_whole
+from trace_lite.top_lists import first_place, top_reply
+from trace_lite.typos import fix_typos
 
 HEIGHT = 330
 
@@ -116,6 +120,7 @@ def _show_panel(scores, transfers):
         _bubble("trace-question", escape(question))
         with st.spinner("Смотрю на страницу"):
             reply = _answer(question, page, scores, transfers, messages, key)
+            reply.shown = reply.shown or first_place(fix_typos(question), page, page_facts())
     messages.append(
         {
             "place": _place(page),
@@ -142,19 +147,23 @@ def _place(page):
 
 def _answer(question, page, scores, transfers, messages, key):
     facts = page_facts()
-    is_first = not messages
-    if page == GRAPH and asks_to_explain(question):
+    fixed = fix_typos(question)
+    if page == GRAPH and asks_to_explain(fixed):
         question = EXPLAIN
         if key:
             return _explain_account(ready_questions(page, facts)[EXPLAIN], key)
-    ready = ready_questions(page, facts).get(question)
-    if ready:
-        return Reply(ready, note=BY_PROGRAM)
-    reply = quick_reply(question, page, facts, scores, transfers, is_first)
-    if reply is not None:
-        return reply
-    if not key:
-        return local_reply(question, page, facts, scores, transfers)
+    answers = ready_questions(page, facts)
+    if question in answers:
+        return Reply(answers[question], note=BY_PROGRAM)
+    before = messages[-1] if messages else None
+    program = _by_program(fixed, page, facts, scores, transfers, before)
+    if program.unclear or program.text == OFF_TOPIC:
+        # Возможно, слово верное, просто его нет в словаре.
+        original = _by_program(question, page, facts, scores, transfers, before)
+        if original.text != OFF_TOPIC and (key or not original.unclear):
+            program = original
+    if program.is_final or not key:
+        return program
     labels = st.session_state["chat_labels"]
     history = [
         {"вопрос": message["question"], "ответ": _plain(message["reply"])}
@@ -164,7 +173,24 @@ def _answer(question, page, scores, transfers, messages, key):
     try:
         return _ask(message, page, labels.names(), key)
     except AiError as problem:
-        return _instead_of_ai(local_reply(question, page, facts, scores, transfers), problem)
+        return _instead_of_ai(program, problem)
+
+
+def _by_program(question, page, facts, scores, transfers, before):
+    """Лучший ответ без ИИ. is_final: ИИ не ответит точнее, спрашивать его незачем."""
+    reply = top_reply(question, page, facts, before["reply"].shown if before else ())
+    if reply is not None:
+        reply.note, reply.is_final = BY_PROGRAM, True
+        return reply
+    summary = page_summary(question, page, facts, ready_questions(page, facts))
+    if summary is not None:
+        return Reply(summary, note=BY_PROGRAM)
+    reply = quick_reply(question, page, facts, scores, transfers, before is None)
+    if reply is not None:
+        reply.is_final = True
+        return reply
+    asked = fix_typos(before["question"]) if before else ""
+    return local_reply(question, page, facts, scores, transfers, asked)
 
 
 def _explain_account(ready, key):

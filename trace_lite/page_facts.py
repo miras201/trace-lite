@@ -17,7 +17,7 @@ from trace_lite.text import format_money, format_number
 MAX_ROWS = 30
 MAX_CITIES = 15
 MAX_LARGEST = 10
-MAX_LEADERS = 5
+MAX_LEADERS = 10
 MAX_WORD = 30
 
 
