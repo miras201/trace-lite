@@ -49,7 +49,7 @@ class LoadResult:
 
 def load_transactions(raw):
     """Принимает содержимое файла в байтах, возвращает LoadResult."""
-    header, lines = _split_lines(_decode(raw))
+    header, lines = split_lines(raw)
     positions = _find_columns(header)
 
     good_rows = []
@@ -114,7 +114,9 @@ def _decode(raw):
     raise LoadError("Не удалось прочитать текст. Сохраните файл как CSV в UTF-8.")
 
 
-def _split_lines(text):
+def split_lines(raw):
+    """Возвращает заголовок и строки CSV вместе с их номерами."""
+    text = _decode(raw)
     first_line = text.lstrip().splitlines()[0]
     delimiter = max(DELIMITERS, key=first_line.count)
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
