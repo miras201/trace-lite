@@ -18,6 +18,9 @@ from trace_lite.scoring import HIGH, score_file
 FOLDER = Path(__file__).parent.parent / "data" / "check"
 CHECK_FILES = ("hard_1", "hard_2", "test_3", "control")
 
+# Правила под этот файл не настраивали, поэтому проверка честная.
+CONTROL_FILE = "control"
+
 SCHEME_KIND = "Операции из схем"
 ORDINARY_KIND = "Обычные операции"
 

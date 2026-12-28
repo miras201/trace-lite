@@ -5,6 +5,15 @@ from trace_lite.report import build_group_report, build_report, distinct_schemes
 from trace_lite.scoring import score_file
 from trace_lite.search import find_all
 
+HISTORY = [
+    {
+        "time": "2026-12-28T19:40:05",
+        "names": ["A"],
+        "action": "комментарий",
+        "text": "Позвонить владельцу",
+    }
+]
+
 
 def second_chain():
     moved = [("15:00", "K", "L"), ("15:20", "L", "M"), ("15:50", "M", "N")]
@@ -53,6 +62,7 @@ def test_report_is_built_for_every_account():
             accounts,
             "не хватает данных",
             "Позвонить владельцу",
+            HISTORY,
             "demo.csv, операций: 65",
         )
         assert report.startswith(b"%PDF")
@@ -71,6 +81,7 @@ def test_group_report_is_built():
             accounts.set_index("account"),
             labels,
             {group.centre: "Ә<b>"},
+            HISTORY,
             "demo.csv",
         )
         assert report.startswith(b"%PDF")

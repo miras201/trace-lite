@@ -6,7 +6,7 @@
 
 from trace_lite.money import money_text, trace_money
 from trace_lite.pdf_page import ROOM_UNDER_TITLE, Report, draw_scheme, scheme_height
-from trace_lite.reviews import MARKED
+from trace_lite.reviews import MARKED, moment
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import scenario_of
 from trace_lite.text import format_money, plural
@@ -17,13 +17,21 @@ MAX_ACCOUNTS = 40
 
 
 def build_report(
-    account, schemes, transactions, scored, accounts, outcome, comment, source
+    account,
+    schemes,
+    transactions,
+    scored,
+    accounts,
+    outcome,
+    comment,
+    history,
+    source,
 ):
     """Отчёт по счёту.
 
     schemes: находки счёта, первая та, что открыта на экране. scored: оценки
     операций, accounts: оценки счетов. outcome: отметка или итог проверки,
-    source: имя файла и число операций.
+    history: записи о счёте, source: имя файла и число операций.
     """
     row = accounts.loc[account]
     schemes = distinct_schemes(schemes, account)
@@ -52,14 +60,20 @@ def build_report(
     if comment.strip():
         pdf.title_line("Комментарий аналитика")
         pdf.comment_box(comment.strip())
+    elif outcome and outcome != MARKED:
+        pdf.title_line("Комментарий аналитика")
+        pdf.text_line("Причина решения не записана.")
     pdf.decision(outcome)
     _add_schemes(pdf, schemes, account, scored, accounts)
     _add_scenarios(pdf, schemes)
     _add_transfers(pdf, account, scored)
+    _add_history(pdf, history)
     return bytes(pdf.output())
 
 
-def build_group_report(number, group, scored, accounts, labels, comments, source):
+def build_group_report(
+    number, group, scored, accounts, labels, comments, history, source
+):
     """Отчёт по группе: одно дело на все связанные счета.
 
     labels: счёт -> отметка или итог, comments: счёт -> слова аналитика.
@@ -100,6 +114,7 @@ def build_group_report(number, group, scored, accounts, labels, comments, source
     if group.weak_story:
         pdf.title_line("Слабо связано, может быть случайно", room=14)
         pdf.bullets(group.weak_story)
+    _add_history(pdf, history)
     return bytes(pdf.output())
 
 
@@ -222,4 +237,24 @@ def _add_transfers(pdf, account, scored):
             for row in shown.itertuples(index=False)
         ],
         (22, 34, 48, 28, 12),
+    )
+
+
+def _add_history(pdf, history):
+    """Кто угодно может восстановить, что и когда делал аналитик."""
+    if not history:
+        return
+    pdf.title_line("История проверки")
+    pdf.rows(
+        ["Когда", "Что", "Действие", "Комментарий"],
+        [
+            [
+                moment(record).strftime("%d.%m.%Y %H:%M"),
+                ", ".join(record["names"]),
+                record["action"],
+                record["text"],
+            ]
+            for record in history
+        ],
+        (30, 26, 42, 56),
     )

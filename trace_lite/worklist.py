@@ -14,7 +14,7 @@ from trace_lite.excel import (
 )
 from trace_lite.money import money_text
 from trace_lite.report import checks_of, distinct_schemes
-from trace_lite.reviews import OUTCOMES
+from trace_lite.reviews import OUTCOMES, moment
 from trace_lite.scoring import HIGH, MEDIUM, weight_of
 from trace_lite.text import first_up
 
@@ -55,10 +55,16 @@ GROUP_COLUMNS = [
     ("Что произошло", 80, None),
     ("Где деньги", 60, None),
 ]
+HISTORY_COLUMNS = [
+    ("Когда", 17, DATE),
+    ("Счёт или операция", 40, None),
+    ("Что сделано", 32, None),
+    ("Комментарий", 80, None),
+]
 
 
 def build_worklist(scored, accounts, groups, findings, review, source):
-    """review: отметки, итоги и комментарии аналитика. Возвращает файл .xlsx."""
+    """review: отметки, итоги, комментарии и история. Возвращает файл .xlsx."""
     from openpyxl import Workbook
 
     book = Workbook()
@@ -83,6 +89,14 @@ def build_worklist(scored, accounts, groups, findings, review, source):
         _transfer_rows(scored, groups, review["marked_transfers"]),
     )
     fill_sheet(book.create_sheet("Группы"), GROUP_COLUMNS, _group_rows(groups))
+    fill_sheet(
+        book.create_sheet("История"),
+        HISTORY_COLUMNS,
+        (
+            [moment(record), ", ".join(record["names"]), record["action"], record["text"]]
+            for record in review["history"]
+        ),
+    )
     return save_book(book)
 
 

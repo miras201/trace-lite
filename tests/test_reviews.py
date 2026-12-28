@@ -77,3 +77,38 @@ def test_broken_review_file_does_not_stop_application():
     app = open_demo()
     assert app.session_state["outcomes"] == {}
     assert not app.exception
+
+
+def test_every_step_is_kept_in_history():
+    app = open_demo()
+    account = open_risky_account(app)
+    click(app, "Отметить для проверки")
+    choose(app, reviews.CONTINUE)
+    assert any("почему вы так решили" in item.value for item in app.warning)
+    app.text_area[0].set_value("Не узнаёт перевод").run()
+    assert not app.warning
+    click(app, "Снять отметку")
+
+    records = open_demo().session_state["history"]
+    assert [(record["action"], record["text"]) for record in records] == [
+        (reviews.MARK, ""),
+        ("итог: проверять дальше", ""),
+        (reviews.COMMENT, "Не узнаёт перевод"),
+        (reviews.UNMARK, ""),
+        (reviews.NO_OUTCOME, ""),
+    ]
+    assert all(record["names"] == [account] for record in records)
+    assert not app.exception
+
+
+def test_history_of_one_account_does_not_name_others():
+    app = open_demo()
+    app.session_state["screen"] = "Группы"
+    app.run()
+    click(app, "Отметить всю группу")
+    record = app.session_state["history"][0]
+    assert len(record["names"]) > 1
+    reviews.st.session_state["history"] = [record]
+    account = record["names"][0]
+    assert reviews.history_of([account])[0]["names"] == [account]
+    assert reviews.history_of(["НЕТ"]) == []

@@ -156,6 +156,25 @@ def _quality(facts):
     return answers
 
 
+def _reports(facts):
+    progress = facts["счета с высоким риском"]
+    return {
+        "Какой файл кому нужен?": " ".join(
+            "{}. {}".format(file["файл"], file["для чего"])
+            for file in facts["какие файлы можно скачать"]
+        ),
+        "Сколько счетов уже разобрано?": (
+            "С высоким риском {}. Итог есть у {}, отмечены без итога {}, ещё не "
+            "смотрели {}."
+        ).format(
+            progress["всего"],
+            progress["с итогом"],
+            progress["отмечены, итога нет"],
+            progress["ещё не смотрели"],
+        ),
+    }
+
+
 def _graph(facts):
     answers = {
         EXPLAIN: "{}, риск {} из 100: {}.".format(
@@ -179,6 +198,7 @@ READY = {
     "Группы": _groups,
     "Находки": _findings,
     "Качество": _quality,
+    "Отчёты": _reports,
     GRAPH: _graph,
 }
 

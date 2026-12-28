@@ -17,6 +17,7 @@ SCREEN_CODES = {
     "Группы": "groups",
     "Находки": "findings",
     "Качество": "quality",
+    "Отчёты": "reports",
 }
 SCREENS = list(SCREEN_CODES)
 FIRST_SCREEN = SCREENS[0]

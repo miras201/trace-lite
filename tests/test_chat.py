@@ -25,6 +25,7 @@ from trace_lite.chat import (
     quick_reply,
 )
 from trace_lite.local_answers import BY_PROGRAM
+from trace_lite.navigation import SCREENS
 from trace_lite.page_facts import page_facts
 from trace_lite.rules import RULE_NAMES
 
@@ -103,13 +104,13 @@ def test_unknown_number_is_reported():
 
 def test_places_lead_to_existing_screens():
     for name in PLACES:
-        for page in ("Начало", "Данные", "Риски", "Группы", "Находки", "Качество", "Граф"):
+        for page in ("Начало", *SCREENS, "Граф"):
             reply = place_reply(name, page)
             assert reply.text
             assert reply.screen != page
     assert "меню вверху" in place_reply("groups", "Данные").text
-    assert "Это на этой странице" in place_reply("results", "Риски").text
-    assert "Скачать отчёт" in place_reply("report", "Граф").text
+    assert "Это на этой странице" in place_reply("results", "Отчёты").text
+    assert "Отчёт по счёту" in place_reply("report", "Граф").text
 
 
 def test_every_rule_is_explained():
@@ -163,12 +164,12 @@ def test_ai_can_only_choose_prepared_texts(monkeypatch):
     assert choose("no_data").text == NO_DATA
     assert choose("place", place="quality").screen == "Качество"
     # Граф открытого счёта это та же страница.
-    assert choose("place", place="report", account="[A1]").screen == ""
+    assert choose("place", place="outcome", account="[A1]").screen == ""
 
 
 def test_every_screen_tells_what_is_on_it(monkeypatch):
     app = open_demo()
-    for screen in ("Данные", "Риски", "Группы", "Находки", "Качество"):
+    for screen in SCREENS:
         app.session_state["screen"] = screen
         app.run()
         assert app.session_state["page"][0] == screen
@@ -222,7 +223,7 @@ def test_ready_questions_do_not_need_ai(monkeypatch):
     sent = gemini(monkeypatch)
     app = open_demo()
     click(app, "Спросить")
-    for screen in ("Данные", "Риски", "Группы", "Находки", "Качество"):
+    for screen in SCREENS:
         app.session_state["screen"] = screen
         app.run()
         ideas = [button for button in app.button if button.key.startswith("idea ")]
@@ -244,7 +245,7 @@ def test_chat_answers_without_key(monkeypatch):
         ("Сколько операций прошло через банкомат?", "atm, операций 65"),
         ("Сколько операций в Алматы?", "операций 177"),
         ("Как часто система ошибается?", "Нажмите «Качество»"),
-        ("Где скачать отчёт?", "Скачать отчёт в PDF"),
+        ("Где скачать отчёт?", "Нажмите «Отчёты»"),
         ("Какая погода завтра?", OFF_TOPIC),
         ("Есть ли здесь биткоины?", "Не нашёл"),
     ):

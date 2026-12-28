@@ -9,7 +9,7 @@ import streamlit as st
 from trace_lite.ai_facts import account_facts, collect_facts
 from trace_lite.loader import REQUIRED_COLUMNS, summarize
 from trace_lite.money import money_text, trace_money
-from trace_lite.reviews import account_labels
+from trace_lite.reviews import account_labels, moment
 from trace_lite.rules import NIGHT_END_HOUR, RULE_NAMES
 from trace_lite.scoring import HIGH, MEDIUM
 from trace_lite.text import format_money, format_number
@@ -51,8 +51,8 @@ def start_facts():
             "рисует граф связей счёта и показывает путь денег",
             "собирает связанные схемы в группы",
             "считает, сколько денег схемы ещё лежит на счетах участников",
-            "сохраняет отметки и итоги проверки, делает отчёты в PDF и рабочий список "
-            "для Excel",
+            "хранит отметки, итоги проверки и их историю",
+            "делает сводку для руководителя, отчёты в PDF и рабочий список для Excel",
         ],
     }
 
@@ -221,6 +221,26 @@ def group_facts(group, number, accounts):
     facts["переводы"] = _transfers(group.transfers.head(MAX_ROWS))
     facts["слабо связано, может быть случайно"] = group.weak_story
     return facts
+
+
+def reports_facts(files, progress, history):
+    """files: что можно скачать и для кого, progress: сколько счетов разобрано."""
+    return {
+        "какие файлы можно скачать": [
+            {"файл": name, "для чего": about} for name, about in files.items()
+        ],
+        "счета с высоким риском": progress,
+        "записей в истории проверки": len(history),
+        "последние записи": [
+            {
+                "когда": moment(record).strftime("%d.%m.%Y %H:%M"),
+                "что": ", ".join(record["names"][:MAX_ROWS]),
+                "сделано": record["action"],
+                "комментарий": record["text"],
+            }
+            for record in history[-MAX_LARGEST:]
+        ],
+    }
 
 
 def findings_facts(findings, table, chosen, total):
