@@ -250,6 +250,11 @@ def test_chat_answers_without_key(monkeypatch):
         ("Есть ли здесь биткоины?", "этот не понял"),
     ):
         assert words in ask_in_chat(app, question).text.replace("\u00a0", " ")
+    # Браузер печатает каждый номер ответа один раз, поэтому номера разные.
+    numbers = [message["id"] for message in app.session_state["chat_messages"]]
+    assert len(set(numbers)) == len(numbers)
+    pages = [text.proto.body for text in app.get("html")]
+    assert any('data-answer="{}"'.format(numbers[-1]) in page for page in pages)
     assert not app.exception
 
 
@@ -284,6 +289,9 @@ SIMPLE_QUESTIONS = {
         "Есть ли тут мошенники?": "Решение принимает человек",
         "Что делать дальше?": "Риски",
         "Сколько групп?": "«Группы»",
+        "Сколько операций с высоким риском?": "102",
+        "Сколько операций со средним риском?": "3",
+        "Сколько счетов с высоким риском?": "«Риски»",
     },
     "Риски": {
         "Почему T000922 подозрительная?": "Шаг 2 из 4",

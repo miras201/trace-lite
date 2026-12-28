@@ -6,6 +6,7 @@ from trace_lite.downloads import download_group, source_text
 from trace_lite.graph import MAX_CIRCLE, build_network, place_group
 from trace_lite.graph_figure import draw_graph
 from trace_lite.money import money_text
+from trace_lite.motion import play_button
 from trace_lite.page_facts import group_facts, groups_facts, remember_page
 from trace_lite.reviews import account_labels, toggle_accounts
 from trace_lite.text import (
@@ -216,6 +217,7 @@ def _show_figure(transactions, group, number, accounts):
     transfers = list(group.transfers.itertuples(index=False))
     positions = place_group(transfers, group.centre)
     chart_key = "group graph {}".format(number)
+    play_button()
     scale = zoom_buttons(chart_key, positions)
     figure = draw_graph(
         build_network(transactions),
