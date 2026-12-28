@@ -24,6 +24,11 @@ def format_duration(delta):
     return "{} ч {} мин".format(hours, minutes)
 
 
+def first_up(text):
+    """Первая буква большая, остальные как были."""
+    return text[:1].upper() + text[1:]
+
+
 def plural(number, one, few, many):
     """1 счёт, 2 счёта, 5 счетов."""
     if number % 10 == 1 and number % 100 != 11:

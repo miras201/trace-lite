@@ -14,6 +14,7 @@ from trace_lite.graph import (
 )
 from trace_lite.graph_figure import draw_graph
 from trace_lite.links import find_links, keep_important, link_text
+from trace_lite.money import money_text, trace_money
 from trace_lite.notes import note_button
 from trace_lite.page_facts import graph_facts, remember_page
 from trace_lite.report import build_report
@@ -27,6 +28,7 @@ from trace_lite.reviews import (
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import scenario_of
 from trace_lite.text import (
+    first_up,
     format_duration,
     format_money,
     format_number,
@@ -103,13 +105,15 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
     )
     context_key = "context {} {}".format(account, number if scheme else "без схемы")
     _show_figure(transactions, scored, accounts, groups, account, scheme, context_key)
-    transfers = _scheme_transfers(transactions, scheme) if scheme else []
     if scheme is not None:
-        _show_path(transfers)
+        _show_path(_scheme_transfers(transactions, scheme))
+        _show_money(trace_money(transactions, scheme.reasons))
         _show_scenario(scheme)
     _show_outcome(account)
     source = "{}, операций: {}".format(file_name, format_number(len(transactions)))
-    _show_report(account, scheme, transfers, scored, accounts, source)
+    # Открытая на экране схема идёт в отчёте первой.
+    ordered = [scheme] + [item for item in schemes if item is not scheme] if scheme else []
+    _show_report(account, ordered, transactions, scored, accounts, source)
 
 
 def _show_summary(account, row):
@@ -281,6 +285,15 @@ def _show_path(transfers):
     st.dataframe(pd.DataFrame(rows), hide_index=True)
 
 
+def _show_money(money):
+    st.subheader("Где деньги сейчас")
+    st.write(keep_numbers_whole(first_up(money_text(money))))
+    st.caption(
+        "Считаем по всем переводам файла. Любой перевод со счёта сначала тратит деньги "
+        "схемы, поэтому остаток занижен. Что было после конца файла, не видно."
+    )
+
+
 def _show_scenario(scheme):
     story, checks = scenario_of(scheme)
     st.subheader("Возможный сценарий")
@@ -315,14 +328,13 @@ def _show_outcome(account):
     note_button("Граф → итог проверки")
 
 
-def _show_report(account, scheme, transfers, scored, accounts, source):
+def _show_report(account, schemes, transactions, scored, accounts, source):
     st.subheader("Отчёт")
     if st.button("Скачать отчёт в PDF", type="primary"):
         report = build_report(
             account,
-            accounts.loc[account],
-            scheme,
-            transfers,
+            schemes,
+            transactions,
             scored,
             accounts,
             account_labels().get(account, ""),

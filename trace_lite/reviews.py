@@ -8,11 +8,7 @@ CSV. Поэтому после перезагрузки страницы раб�
 import json
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
-
-from trace_lite import VERSION
-from trace_lite.text import excel_csv
 
 FOLDER = Path(__file__).parent.parent / "reviews"
 
@@ -55,7 +51,7 @@ def _save():
         FOLDER.mkdir(exist_ok=True)
         path.write_text(text, encoding="utf-8")
     except OSError:
-        st.toast("Не удалось сохранить отметки на диск. Скачайте итоги проверки.")
+        st.toast("Не удалось сохранить отметки на диск. Скачайте рабочий список.")
 
 
 def toggle_transfer(name):
@@ -121,44 +117,3 @@ def account_labels():
     for name, outcome in st.session_state["outcomes"].items():
         labels[name] = outcome.lower()
     return labels
-
-
-def has_review():
-    names = ("marked_accounts", "marked_transfers", "outcomes", "comments")
-    return any(st.session_state[name] for name in names)
-
-
-def review_csv(scored, accounts, file_name):
-    """Список для работы: что отмечено, итог, комментарий и причины."""
-    labels = account_labels()
-    comments = st.session_state["comments"]
-    rows = []
-    for row in accounts.itertuples(index=False):
-        if row.account in labels or row.account in comments:
-            rows.append(
-                {
-                    "Что": "счёт",
-                    "Номер": row.account,
-                    "Риск": row.risk_score,
-                    "Итог проверки": labels.get(row.account, ""),
-                    "Комментарий": comments.get(row.account, ""),
-                    "Причины": row.reasons,
-                }
-            )
-    for row in scored.itertuples(index=False):
-        if row.transaction_id in st.session_state["marked_transfers"]:
-            rows.append(
-                {
-                    "Что": "операция",
-                    "Номер": row.transaction_id,
-                    "Риск": row.risk_score,
-                    "Итог проверки": "отмечена",
-                    "Комментарий": "",
-                    "Причины": row.reasons,
-                }
-            )
-    table = pd.DataFrame(rows)
-    table["Причины"] = table["Причины"].str.replace("\n", "; ")
-    table["Файл"] = file_name
-    table["Версия правил"] = VERSION
-    return excel_csv(table, ("Номер", "Комментарий", "Файл"))

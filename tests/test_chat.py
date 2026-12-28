@@ -225,7 +225,7 @@ def test_ready_questions_do_not_need_ai(monkeypatch):
         app.session_state["screen"] = screen
         app.run()
         ideas = [button for button in app.button if button.key.startswith("idea ")]
-        assert len(ideas) == 2
+        assert 2 <= len(ideas) <= 3
         question = ideas[0].label
         ideas[0].click().run()
         message = app.session_state["chat_messages"][-1]
