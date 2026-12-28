@@ -7,6 +7,7 @@ from trace_lite.graph_figure import draw_graph
 from trace_lite.notes import note_button
 from trace_lite.reviews import account_labels, toggle_accounts
 from trace_lite.text import format_money, keep_numbers_whole, plural
+from trace_lite.zoom import zoom_buttons
 
 
 def open_group(number):
@@ -156,9 +157,12 @@ def _show_figure(transactions, group, number, accounts):
     for account, label in account_labels().items():
         roles[account] = "<br>".join(filter(None, [roles.get(account), label]))
     transfers = list(group.transfers.itertuples(index=False))
+    positions = place_group(transfers, group.centre)
+    chart_key = "group graph {}".format(number)
+    scale = zoom_buttons(chart_key, positions)
     figure = draw_graph(
         build_network(transactions),
-        place_group(transfers, group.centre),
+        positions,
         None,
         transfers,
         roles,
@@ -167,8 +171,8 @@ def _show_figure(transactions, group, number, accounts):
         show_time=len(group.accounts) + len(group.weak_accounts) <= MAX_CIRCLE,
         weak_ids=group.weak_ids,
         weak_accounts=set(group.weak_accounts),
+        scale=scale,
     )
-    chart_key = "group graph {}".format(number)
     st.plotly_chart(
         figure,
         key=chart_key,

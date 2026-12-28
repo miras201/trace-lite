@@ -12,6 +12,7 @@ from trace_lite.graph import (
     scheme_roles,
 )
 from trace_lite.graph_figure import draw_graph
+from trace_lite.links import find_links, keep_important, link_text
 from trace_lite.notes import note_button
 from trace_lite.report import build_report
 from trace_lite.reviews import (
@@ -23,14 +24,21 @@ from trace_lite.reviews import (
 )
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import scenario_of
-from trace_lite.text import format_duration, format_money, format_number
+from trace_lite.text import (
+    format_duration,
+    format_money,
+    format_number,
+    keep_numbers_whole,
+)
 from trace_lite.ui import LEVEL_COLORS, reasons_html, start_download
+from trace_lite.zoom import zoom_buttons
 
 CONTEXT = {
     "Только схема": 0,
     "Соседи на 1 шаг": 1,
     "Соседи на 2 шага": 2,
 }
+MAX_LINKS = 8
 
 
 def open_clicked_account(chart_key):
@@ -42,7 +50,7 @@ def open_clicked_account(chart_key):
             return
 
 
-def show_graph(transactions, findings, scored, accounts, file_name):
+def show_graph(transactions, findings, scored, accounts, groups, file_name):
     accounts = accounts.set_index("account")
     names = list(accounts.index)
     if st.session_state.get("account") not in accounts.index:
@@ -86,7 +94,7 @@ def show_graph(transactions, findings, scored, accounts, file_name):
         key="context {} {}".format(account, number if scheme else "без схемы"),
         horizontal=True,
     )
-    _show_figure(transactions, accounts, account, scheme, context)
+    _show_figure(transactions, scored, accounts, groups, account, scheme, context)
     transfers = _scheme_transfers(transactions, scheme) if scheme else []
     if scheme is not None:
         _show_path(transfers)
@@ -133,20 +141,39 @@ def _scheme_transfers(transactions, scheme):
     return list(chosen.itertuples(index=False))
 
 
-def _show_figure(transactions, accounts, account, scheme, context):
+def _show_figure(transactions, scored, accounts, groups, account, scheme, context):
     steps = CONTEXT[context]
     network = build_network(transactions)
     transfers = _scheme_transfers(transactions, scheme) if scheme else []
-    near, hidden = neighbours(network, account, steps, accounts["risk_score"])
     scheme_positions = place_scheme(transfers, account)
+    # В ключе нет числа шагов: рисунок обновляется на месте, страница не прыгает.
+    chart_key = "graph {} {}".format(account, scheme.rule if scheme else "нет схемы")
+
+    everyone, _ = neighbours(
+        network, account, steps, accounts["risk_score"], limit=len(accounts)
+    )
+    near, hidden = neighbours(network, account, steps, accounts["risk_score"])
+    only_important = False
+    if steps == 2:
+        only_important = st.checkbox(
+            "Только важное: схема, рискованные счета и те, через кого они связаны",
+            value=True,
+            key="important {}".format(chart_key),
+        )
+    if only_important:
+        near = keep_important(
+            network, account, everyone, set(scheme_positions), accounts
+        )
+        hidden = len(set(everyone) - set(near) - set(scheme_positions))
     positions = place_neighbours(network, account, scheme_positions, near)
     roles = scheme_roles(scheme) if scheme else {}
     for name, label in account_labels().items():
         roles[name] = "<br>".join(filter(None, [roles.get(name), label]))
 
-    figure = draw_graph(network, positions, account, transfers, roles, accounts, near)
-    # В ключе нет числа шагов: рисунок обновляется на месте, страница не прыгает.
-    chart_key = "graph {} {}".format(account, scheme.rule if scheme else "нет схемы")
+    scale = zoom_buttons(chart_key, positions)
+    figure = draw_graph(
+        network, positions, account, transfers, roles, accounts, near, scale=scale
+    )
     st.plotly_chart(
         figure,
         key=chart_key,
@@ -167,11 +194,49 @@ def _show_figure(transactions, accounts, account, scheme, context):
         "низкий. Чёрная рамка: выбранный счёт. Квадрат: похож на магазин. Красные "
         "стрелки: схема, серые: остальные переводы. Нажмите на узел, чтобы открыть счёт."
     )
-    if len(positions) > len(scheme_positions):
+    if only_important:
+        st.caption("Скрыто обычных счетов: {}.".format(hidden))
+    elif len(positions) > len(scheme_positions):
         text = "Соседи сверху прислали деньги выбранному счёту, снизу получили от него."
+        if steps == 2:
+            text += " Дальние ряды: соседи этих соседей."
         if hidden > 0:
             text += " Не поместилось соседей: {}, показаны самые важные.".format(hidden)
         st.caption(text)
+    if steps > 0:
+        scores = dict(zip(scored["transaction_id"], scored["risk_score"]))
+        _show_links(
+            find_links(
+                network,
+                account,
+                near,
+                set(scheme_positions),
+                accounts,
+                scores,
+                groups,
+            ),
+            steps,
+        )
+
+
+def _show_links(links, steps):
+    st.subheader("Как это связано")
+    st.write(
+        "**Красные стрелки** это одна схема. **Серые стрелки** это обычные переводы, "
+        "сами по себе они ничего не доказывают."
+    )
+    if not links:
+        st.write(
+            "Других счетов с высоким риском на расстоянии {} нет.".format(
+                "одного шага" if steps == 1 else "двух шагов"
+            )
+        )
+        return
+    st.write("Другие счета с высоким риском рядом:")
+    lines = [link_text(link) for link in links[:MAX_LINKS]]
+    st.markdown(keep_numbers_whole("\n".join("- " + line for line in lines)))
+    if len(links) > MAX_LINKS:
+        st.write("И ещё {}.".format(len(links) - MAX_LINKS))
 
 
 def _show_path(transfers):

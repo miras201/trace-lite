@@ -6,6 +6,7 @@ from html import escape
 import plotly.graph_objects as go
 
 from trace_lite.graph import looks_like_shop
+from trace_lite.links import visible_links
 from trace_lite.text import format_money
 
 LEVEL_FILL = {"высокий": "#C62F3B", "средний": "#D97706", "низкий": "#64748B"}
@@ -17,6 +18,16 @@ OTHER_LINE = "#B6BEC9"
 TEXT = "#1F2937"
 NODE_SIZE = 46
 SMALL_NODE_SIZE = 34
+# Место для подписей сверху и снизу от крайних узлов.
+SPACE_ABOVE = 90
+SPACE_BELOW = 130
+MIN_HEIGHT = 300
+# Такая картинка помещается на экран ноутбука без прокрутки.
+SCREEN_HEIGHT = 620
+MAX_HEIGHT = 900
+SMALLEST_FIT = 0.6
+# Больше подписей на серых стрелках сливаются.
+MAX_LINK_LABELS = 10
 
 
 def draw_graph(
@@ -30,9 +41,11 @@ def draw_graph(
     show_time=True,
     weak_ids=frozenset(),
     weak_accounts=frozenset(),
+    scale=1,
 ):
     """accounts: таблица оценок с индексом по номеру счёта, near: соседи и шаг.
 
+    scale: размер картинки, 1 это обычный.
     weak_ids и weak_accounts рисуются бледно: их связь с группой слабая.
     """
     figure = go.Figure()
@@ -42,14 +55,11 @@ def draw_graph(
         in_scheme.update((row.sender_account, row.receiver_account))
         pairs.setdefault((row.sender_account, row.receiver_account), []).append(row)
 
-    hints = []
-    for sender, receiver, edge in network.edges(data=True):
-        if sender not in positions or receiver not in positions or sender == receiver:
-            continue
-        if (sender, receiver) in pairs:
-            continue
-        if _leads_to_account(sender, receiver, account, near):
-            hints.append((sender, receiver, edge))
+    hints = [
+        (sender, receiver, edge)
+        for sender, receiver, edge in visible_links(network, positions, account, near)
+        if (sender, receiver) not in pairs
+    ]
     _add_other_links(figure, positions, hints)
     for (sender, receiver), transfers in pairs.items():
         if sender != receiver:
@@ -60,16 +70,20 @@ def draw_graph(
                 figure, positions, sender, receiver, transfers, in_scheme, show_time
             )
 
+    if len(hints) <= MAX_LINK_LABELS:
+        _add_link_labels(figure, positions, hints)
     _add_edge_hints(figure, positions, hints)
     _add_nodes(
         figure, network, positions, account, in_scheme, roles, accounts, weak_accounts
     )
 
-    xs = [x for x, _ in positions.values()]
-    ys = [y for _, y in positions.values()]
-    height = max(ys) - min(ys) + 260
+    _resize(figure, scale)
+    height = max(_full_height(positions) * scale, MIN_HEIGHT)
+    if scale > 1:
+        height = min(height, max(MAX_HEIGHT, _full_height(positions)))
+    x_range, y_range = _ranges(positions, account, scale, height)
     figure.update_layout(
-        height=int(min(max(height, 300), 1100)),
+        height=int(height),
         margin={"l": 10, "r": 10, "t": 10, "b": 10},
         plot_bgcolor="white",
         paper_bgcolor="white",
@@ -78,18 +92,56 @@ def draw_graph(
         clickmode="event+select",
         font={"color": TEXT, "size": 14},
         hoverlabel={"font": {"size": 14}},
-        xaxis={"visible": False, "range": [min(xs) - 0.9, max(xs) + 0.9]},
-        yaxis={"visible": False, "range": [min(ys) - 130, max(ys) + 90]},
+        xaxis={"visible": False, "range": x_range},
+        yaxis={"visible": False, "range": y_range},
     )
     return figure
 
 
-def _leads_to_account(sender, receiver, account, near):
-    """Серые стрелки только по шагам от выбранного счёта, иначе будет паутина."""
-    steps = {account: 0, **near}
-    if sender not in steps or receiver not in steps:
-        return False
-    return abs(steps[sender] - steps[receiver]) == 1
+def _full_height(positions):
+    ys = [y for _, y in positions.values()]
+    return max(ys) - min(ys) + SPACE_ABOVE + SPACE_BELOW
+
+
+def fit_scale(positions):
+    """Размер, при котором картинка видна целиком, но подписи ещё читаются."""
+    return min(1, max(SMALLEST_FIT, SCREEN_HEIGHT / _full_height(positions)))
+
+
+def _ranges(positions, account, scale, height):
+    """Какая часть рисунка видна. При увеличении в центре выбранный счёт."""
+    xs = [x for x, _ in positions.values()]
+    ys = [y for _, y in positions.values()]
+    left, right = min(xs) - 0.9, max(xs) + 0.9
+    bottom, top = min(ys) - SPACE_BELOW, max(ys) + SPACE_ABOVE
+    x_centre, y_centre = (left + right) / 2, (bottom + top) / 2
+    if scale > 1 and account in positions:
+        x_centre, y_centre = positions[account]
+    x_half = (right - left) / scale / 2
+    y_half = height / scale / 2
+    return [x_centre - x_half, x_centre + x_half], [y_centre - y_half, y_centre + y_half]
+
+
+def _resize(figure, scale):
+    """Узлы, подписи и стрелки меняются вместе с рисунком."""
+    if scale == 1:
+        return
+    for trace in figure.data:
+        if trace.marker.size is not None:
+            size = trace.marker.size
+            many = isinstance(size, (list, tuple))
+            trace.marker.size = (
+                [item * scale for item in size] if many else size * scale
+            )
+        if trace.textfont.size is not None:
+            trace.textfont.size *= scale
+    for note in figure.layout.annotations:
+        if note.showarrow:
+            note.standoff *= scale
+            note.startstandoff *= scale
+            note.arrowwidth = max(1, note.arrowwidth * scale)
+        else:
+            note.font.size *= scale
 
 
 def _add_arrow(
@@ -169,6 +221,21 @@ def _add_label(
     )
 
 
+def _add_link_labels(figure, positions, links):
+    """Суммы обычных переводов, когда их немного."""
+    for sender, receiver, edge in links:
+        start, end = positions[sender], positions[receiver]
+        figure.add_annotation(
+            x=(start[0] + end[0]) / 2,
+            y=(start[1] + end[1]) / 2,
+            text=format_money(edge["amount"]),
+            showarrow=False,
+            bgcolor="white",
+            borderpad=1,
+            font={"size": 12, "color": "#64748B"},
+        )
+
+
 def _add_edge_hints(figure, positions, hints):
     """Невидимые точки посередине серых стрелок: сумма видна при наведении."""
     if not hints:
@@ -203,7 +270,7 @@ def _add_nodes(
     for name in names:
         row = accounts.loc[name]
         shop = looks_like_shop(network, name)
-        role = roles.get(name, "похож на магазин" if shop else "")
+        role = roles.get(name, "")
         title = "<b>{}</b>".format(escape(name)) if name == account else escape(name)
         sizes.append(NODE_SIZE if name in in_scheme else SMALL_NODE_SIZE)
         fill = WEAK_FILL if name in weak_accounts else LEVEL_FILL
@@ -214,8 +281,9 @@ def _add_nodes(
         scores.append(str(row["risk_score"]))
         labels.append("{}<br>{}".format(title, role) if role else title)
         hovers.append(
-            "{}<br>риск {}, {}<br>получил {}<br>отправил {}".format(
+            "{}{}<br>риск {}, {}<br>получил {}<br>отправил {}".format(
                 escape(name),
+                "<br>похож на магазин" if shop else "",
                 row["risk_score"],
                 row["level"],
                 format_money(row["received"]),
