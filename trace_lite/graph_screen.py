@@ -3,6 +3,7 @@
 import pandas as pd
 import streamlit as st
 
+from trace_lite.ai_screen import explain_button, show_explanation
 from trace_lite.graph import (
     account_schemes,
     build_network,
@@ -66,6 +67,7 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
     )
     st.header("Граф связей: {}".format(account))
     _show_summary(account, accounts.loc[account])
+    show_explanation(account, transactions, findings, scored, accounts, groups)
 
     schemes = account_schemes(findings, transactions, account)
     scheme = None
@@ -120,6 +122,7 @@ def _show_summary(account, row):
             args=([account],),
             type="secondary" if is_marked else "primary",
         )
+        explain_button(account, action)
         outcome = st.session_state["outcomes"].get(account)
         if is_marked or outcome:
             action.markdown(
