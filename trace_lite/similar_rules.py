@@ -74,12 +74,17 @@ def find_similar(ledger):
 
 
 def _is_unusual(ledger, account, amount, rows):
-    """Сумма намного выше того, что счёт отправляет в остальное время."""
-    skip = {row.transaction_id for row in rows}
+    """Сумма намного выше того, что счёт отправляет в остальное время.
+
+    Переводы в пределах суток не считаем обычными: они могут быть частью
+    той же схемы. Иначе четыре крупных перевода подряд оправдывают друг друга.
+    """
+    start = rows[0].timestamp - PAUSE
+    end = rows[-1].timestamp + PAUSE
     others = [
         row.amount
         for row in ledger.sent.get(account, [])
-        if row.transaction_id not in skip
+        if not start <= row.timestamp <= end
     ]
     usual = ledger.typical_amount
     if len(others) >= MIN_HISTORY:
