@@ -15,19 +15,10 @@ from trace_lite.chat import (
     make_message,
     quick_reply,
 )
+from trace_lite.local_answers import BY_PROGRAM, local_reply, ready_questions
 from trace_lite.page_facts import page_facts, page_title
 
 HEIGHT = 330
-# Готовые вопросы: по ним видно, о чём здесь можно спросить.
-IDEAS = {
-    "Начало": ["Что умеет система?", "Какой файл нужен?"],
-    "Данные": ["Какой перевод самый крупный?", "Через какой канал переводят чаще?"],
-    "Риски": ["С кого начать проверку?", "Почему у первой операции такой риск?"],
-    "Группы": ["Какая группа самая крупная?", "Что произошло в первой группе?"],
-    "Находки": ["Какое правило сработало чаще всего?", "Что такое транзитный счёт?"],
-    "Качество": ["Как часто система ошибается?", "Почему система отмечает зря?"],
-    GRAPH: ["Почему такой риск?", "Что проверить сначала?"],
-}
 
 STYLES = """
 <style>
@@ -109,9 +100,6 @@ def _show_panel(scores, transfers):
     head.button("Закрыть", key="chat hide", type="tertiary", on_click=_toggle)
 
     key = find_key()
-    if not key:
-        ask_for_key("chat")
-        return
     _start_over_with_new_file(scores, transfers)
     messages = st.session_state["chat_messages"]
     talk = st.container(height=HEIGHT, border=False, autoscroll=True)
@@ -123,14 +111,19 @@ def _show_panel(scores, transfers):
             )
         for number, message in enumerate(messages):
             _show_message(number, message)
+        # Готовые вопросы: по ним видно, о чём здесь можно спросить.
         if all(message["page"] != page for message in messages):
-            for idea in IDEAS[page]:
+            for idea in ready_questions(page, page_facts()):
                 st.button(idea, key="idea {}".format(idea), on_click=_pick, args=(idea,))
 
     typed = st.chat_input(
         "Вопрос об этой странице", key="chat input", max_chars=MAX_QUESTION
     )
-    st.caption("Черновик ИИ. Номера и числа сверены с данными.")
+    if key:
+        st.caption("Черновик ИИ. Номера и числа сверены с данными.")
+    else:
+        with st.expander("Сейчас отвечает программа. Подключить ИИ"):
+            ask_for_key("chat")
     question = st.session_state.pop("chat_question", None) or typed
     if not question:
         return
@@ -145,9 +138,14 @@ def _show_panel(scores, transfers):
 def _answer(question, page, scores, transfers, messages, key):
     facts = page_facts()
     is_first = not messages
+    ready = ready_questions(page, facts).get(question)
+    if ready:
+        return Reply(ready, note=BY_PROGRAM)
     reply = quick_reply(question, page, facts, scores, transfers, is_first)
     if reply is not None:
         return reply
+    if not key:
+        return local_reply(question, page, facts)
     labels = st.session_state["chat_labels"]
     history = [
         {"вопрос": message["question"], "ответ": _plain(message["reply"])}
@@ -156,11 +154,12 @@ def _answer(question, page, scores, transfers, messages, key):
     message = make_message(question, page, facts, labels, history, scores, transfers)
     try:
         return _ask(message, page, labels.names(), key)
-    except KeyProblem as problem:
-        forget_key()
-        return Reply(str(problem))
     except AiError as problem:
-        return Reply(str(problem))
+        if isinstance(problem, KeyProblem):
+            forget_key()
+        reply = local_reply(question, page, facts)
+        reply.note = "{} Пока ответила программа.".format(problem)
+        return reply
 
 
 @st.cache_data(show_spinner=False, max_entries=500)
@@ -190,6 +189,8 @@ def _show_message(number, message):
     reply = message["reply"]
     _bubble("trace-question", escape(message["question"]))
     _bubble("trace-answer", real_names(reply.text, reply.names))
+    if reply.note:
+        st.caption(reply.note)
     if reply.hidden and reply.names:
         st.caption("Скрыто непроверенных предложений: {}".format(reply.hidden))
     if reply.screen:

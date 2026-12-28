@@ -9,12 +9,12 @@ from streamlit.testing.v1 import AppTest
 
 from tests.test_ai import Response, gemini
 from tests.test_app import APP, click, open_demo
+from trace_lite.ai_client import AiError
 from trace_lite.ai_facts import Labels
 from trace_lite.chat import (
     HELLO,
     INSTRUCTION,
     NO_DATA,
-    NOT_CHECKED,
     OFF_TOPIC,
     PLACES,
     RULES,
@@ -23,6 +23,7 @@ from trace_lite.chat import (
     place_reply,
     quick_reply,
 )
+from trace_lite.local_answers import BY_PROGRAM
 from trace_lite.page_facts import page_facts
 from trace_lite.rules import RULE_NAMES
 
@@ -141,7 +142,8 @@ def test_wrong_answer_is_asked_once_more(monkeypatch):
     reply, sent = send(monkeypatch, "Сколько?", lie, answer("Прошло 734 100 ₸."))
     assert reply.text == "Прошло 734 100 ₸."
     assert len(sent) == 2
-    assert send(monkeypatch, "Сколько?", lie, lie)[0].text == NOT_CHECKED
+    with pytest.raises(AiError, match="не сошёлся"):
+        send(monkeypatch, "Сколько?", lie, lie)
 
 
 def test_ai_can_only_choose_prepared_texts(monkeypatch):
@@ -201,7 +203,45 @@ def test_chat_on_page(monkeypatch):
     assert ask_in_chat(app, "Какие схемы связаны?").screen == "Группы"
     click(app, "Открыть «Группы»")
     assert app.session_state["screen"] == "Группы"
-    assert "лимит" in ask_in_chat(app, "Какая группа крупнее?").text
+    # Gemini отказал, но ответ всё равно есть: его нашла программа.
+    reply = ask_in_chat(app, "В какой группе деньги вернулись по кругу?")
+    assert "лимит" in reply.note
+    assert "Группа 4" in reply.text
+    assert not app.exception
+
+
+def test_ready_questions_do_not_need_ai(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    sent = gemini(monkeypatch)
+    app = open_demo()
+    click(app, "Спросить")
+    for screen in ("Данные", "Риски", "Группы", "Находки", "Качество"):
+        app.session_state["screen"] = screen
+        app.run()
+        ideas = [button for button in app.button if button.key.startswith("idea ")]
+        assert len(ideas) == 2
+        question = ideas[0].label
+        ideas[0].click().run()
+        message = app.session_state["chat_messages"][-1]
+        assert message["question"] == question
+        assert message["reply"].note == BY_PROGRAM
+    assert sent == []
+    assert not app.exception
+
+
+def test_chat_answers_without_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = open_demo()
+    click(app, "Спросить")
+    for question, words in (
+        ("Сколько операций прошло через банкомат?", "atm, операций 65"),
+        ("Сколько операций в Алматы?", "операций 177"),
+        ("Как часто система ошибается?", "Нажмите «Качество»"),
+        ("Где скачать отчёт?", "Скачать отчёт в PDF"),
+        ("Какая погода завтра?", OFF_TOPIC),
+        ("Есть ли здесь биткоины?", "Не нашёл"),
+    ):
+        assert words in ask_in_chat(app, question).text.replace("\u00a0", " ")
     assert not app.exception
 
 
