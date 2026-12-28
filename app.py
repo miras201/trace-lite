@@ -29,6 +29,7 @@ from trace_lite.reviews import (
     review_csv,
     toggle_accounts,
     toggle_transfer,
+    unmark_transfer,
 )
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
@@ -183,6 +184,8 @@ def is_marked(row, is_transfer):
 
 
 def show_risk_row(row, is_transfer, account_scores):
+    # Кнопка всегда совпадает с цветом: красная карточка значит «Снять отметку».
+    marked = is_marked(row, is_transfer)
     if is_transfer:
         # Из двух счетов открываем тот, который сам рискованнее.
         account = max(
@@ -193,8 +196,10 @@ def show_risk_row(row, is_transfer, account_scores):
             "{} → {}".format(row.sender_account, row.receiver_account),
         ]
         money = [format_money(row.amount), row.timestamp.strftime("%d.%m.%Y %H:%M")]
-        chosen = row.transaction_id in st.session_state["marked_transfers"]
-        toggle, name = toggle_transfer, row.transaction_id
+        change, args = toggle_transfer, (row.transaction_id,)
+        if marked:
+            change = unmark_transfer
+            args += ([row.sender_account, row.receiver_account],)
     else:
         account = row.account
         subject = [account]
@@ -202,12 +207,11 @@ def show_risk_row(row, is_transfer, account_scores):
             "получил {}".format(format_money(row.received)),
             "отправил {}".format(format_money(row.sent)),
         ]
-        chosen = account in st.session_state["marked_accounts"]
-        toggle, name = toggle_accounts, [account]
+        change, args = toggle_accounts, ([account],)
 
     labels = review_labels(row, is_transfer)
     # По ключу карточка получает класс CSS: отмеченные выделены красным.
-    style = "marked card" if is_marked(row, is_transfer) else "card"
+    style = "marked card" if marked else "card"
     card_key = "{} {}".format(style, row[0])
     with st.container(border=True, key=card_key):
         info, action = st.columns([9, 1.6])
@@ -220,10 +224,10 @@ def show_risk_row(row, is_transfer, account_scores):
             use_container_width=True,
         )
         action.button(
-            "Снять отметку" if chosen else "Отметить",
+            "Снять отметку" if marked else "Отметить",
             key="mark {}".format(row[0]),
-            on_click=toggle,
-            args=(name,),
+            on_click=change,
+            args=args,
             use_container_width=True,
         )
         note_button("Риски → карточка {}".format(row[0]), action)

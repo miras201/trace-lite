@@ -33,6 +33,32 @@ def test_outcome_changes_mark():
     assert not app.exception
 
 
+def mark_buttons(app):
+    """Подписи кнопок отметки на первой странице рисков."""
+    return [button.label for button in app.button if button.key.startswith("mark ")]
+
+
+def test_card_needs_only_one_mark():
+    app = open_demo()
+    account = open_risky_account(app)
+    click(app, "Отметить для проверки")
+    click(app, "← Назад к рискам")
+    # Счёт отмечен на графе, поэтому карточка его операции уже отмечена.
+    assert mark_buttons(app)[0] == "Снять отметку"
+    click(app, "Снять отметку")
+    assert app.session_state["marked_accounts"] == set()
+    assert app.session_state["marked_transfers"] == set()
+    assert set(mark_buttons(app)) == {"Отметить"}
+    assert account in app.toast[0].value
+
+    click(app, "Отметить")
+    assert mark_buttons(app)[0] == "Снять отметку"
+    click(app, "Снять отметку")
+    assert set(mark_buttons(app)) == {"Отметить"}
+    assert not app.toast
+    assert not app.exception
+
+
 def test_work_is_kept_after_page_reload():
     app = open_demo()
     account = open_risky_account(app)

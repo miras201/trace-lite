@@ -80,6 +80,20 @@ def toggle_accounts(accounts):
     _save()
 
 
+def unmark_transfer(name, accounts):
+    """Снимает всё, из-за чего выделена карточка операции: одно нажатие, и она белая.
+
+    Отметка счёта видна и на других карточках, поэтому о ней говорим отдельно.
+    """
+    st.session_state["marked_transfers"].discard(name)
+    marked = sorted(st.session_state["marked_accounts"].intersection(accounts))
+    if not marked:
+        _save()
+        return
+    toggle_accounts(marked)
+    st.toast("Отметка снята и со счёта: {}".format(", ".join(marked)))
+
+
 def set_outcome(account, outcome):
     """Обычные операции больше проверять не нужно, поэтому отметка снимается."""
     if outcome is None:
