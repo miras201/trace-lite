@@ -2,7 +2,6 @@
 
 from hashlib import sha256
 from math import ceil
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -21,6 +20,7 @@ from trace_lite.navigation import (
     navigate,
     warm_up_charts,
 )
+from trace_lite.opened_file import is_demo, read_source
 from trace_lite.page_facts import (
     data_facts,
     findings_facts,
@@ -44,21 +44,10 @@ from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
 from trace_lite.ui import apply_styles, card_html
 
-DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
 LEVELS = ["высокий", "средний", "низкий"]
-
-
-def read_source():
-    """Возвращает имя файла и его содержимое."""
-    uploaded = st.file_uploader("CSV-файл с транзакциями", type=["csv"])
-    if uploaded is not None:
-        return uploaded.name, uploaded.getvalue()
-    if st.toggle("Показать демо-файл"):
-        return DEMO_FILE.name, DEMO_FILE.read_bytes()
-    return None, None
 
 
 def show_data(result):
@@ -432,17 +421,12 @@ def chat_names(raw, _scored, _accounts):
     return scores, dict(zip(_scored["transaction_id"], pairs))
 
 
-def is_demo(raw):
-    """Файл кейса. Git на Windows меняет концы строк, поэтому их не сравниваем."""
-    return raw.splitlines() == DEMO_FILE.read_bytes().splitlines()
-
-
-def prepare_state(raw, accounts, groups):
+def prepare_state(raw, code, accounts, groups):
     """Начальные значения. У каждого файла свои отметки и выбранный счёт."""
     file_id = sha256(raw).hexdigest()
     if st.session_state.get("file_id") != file_id:
         open_review(file_id)
-        for name in ("account", "last_account", "last_group"):
+        for name in ("account", "last_account", "last_group", "groups_shown"):
             st.session_state.pop(name, None)
         st.session_state["graph_open"] = False
         st.session_state["group"] = None
@@ -454,7 +438,7 @@ def prepare_state(raw, accounts, groups):
     for name, value in defaults.items():
         # Streamlit забывает выбор на скрытом экране, поэтому сохраняем его сами.
         st.session_state[name] = st.session_state.get(name, value)
-    navigate(accounts, groups)
+    navigate(accounts, groups, code)
     st.session_state["last_screen"] = st.session_state["screen"]
 
 
@@ -465,7 +449,7 @@ def main():
     st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
     st.caption("Версия {}".format(VERSION))
 
-    file_name, raw = read_source()
+    file_name, raw, code = read_source()
     if raw is None:
         st.info("Загрузите CSV-файл или включите демо-файл.")
         remember_page("Начало", start_facts)
@@ -480,7 +464,7 @@ def main():
         return
     transactions = result.transactions
 
-    prepare_state(raw, accounts, groups)
+    prepare_state(raw, code, accounts, groups)
     screen = st.segmented_control(
         "Экран",
         SCREENS,

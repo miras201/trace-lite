@@ -16,10 +16,15 @@ from trace_lite.text import (
 )
 from trace_lite.zoom import zoom_buttons
 
+GROUPS_PER_PAGE = 20
 MONEY_HELP = (
     "Идём по всем переводам файла по порядку. Любой перевод со счёта сначала тратит "
     "деньги схемы, поэтому остаток занижен. Что было после конца файла, не видно."
 )
+
+
+def _show_more(count):
+    st.session_state["groups_shown"] = count
 
 
 def open_group(number):
@@ -71,8 +76,15 @@ def show_groups(transactions, groups, scored, accounts, file_name):
         format_money(sum(group.money.left for group in groups)),
         help=MONEY_HELP,
     )
-    for number, group in enumerate(groups):
+    shown = st.session_state.get("groups_shown", GROUPS_PER_PAGE)
+    for number, group in enumerate(groups[:shown]):
         _show_card(group, number)
+    if len(groups) > shown:
+        st.button(
+            "Показать ещё, осталось {}".format(len(groups) - shown),
+            on_click=_show_more,
+            args=(shown + GROUPS_PER_PAGE,),
+        )
 
 
 def _is_marked(group):

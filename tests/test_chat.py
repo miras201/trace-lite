@@ -247,7 +247,7 @@ def test_chat_answers_without_key(monkeypatch):
         ("Как часто система ошибается?", "Нажмите «Качество»"),
         ("Где скачать отчёт?", "Нажмите «Отчёты»"),
         ("Какая погода завтра?", OFF_TOPIC),
-        ("Есть ли здесь биткоины?", "Не нашёл"),
+        ("Есть ли здесь биткоины?", "этот не понял"),
     ):
         assert words in ask_in_chat(app, question).text.replace("\u00a0", " ")
     assert not app.exception
@@ -273,3 +273,78 @@ def test_chat_before_file_and_without_key(monkeypatch):
 )
 def test_request_to_explain_account(question, is_request):
     assert asks_to_explain(question) == is_request
+
+
+# Вопросы, которые жюри задаст первым делом, и что обязательно должно быть в ответе.
+SIMPLE_QUESTIONS = {
+    "Данные": {
+        "Сколько всего операций?": "1 000",
+        "Сколько счетов в файле?": "205",
+        "Какая общая сумма?": "52 570 190 ₸",
+        "Есть ли тут мошенники?": "Решение принимает человек",
+        "Что делать дальше?": "Риски",
+        "Сколько групп?": "«Группы»",
+    },
+    "Риски": {
+        "Почему T000922 подозрительная?": "Шаг 2 из 4",
+        "С чего начать?": "T000922",
+        "Сколько счетов с высоким риском?": "61",
+        "Что значит 100?": "от 70 высокий",
+        "Как снять отметку?": "«Снять отметку»",
+        "Что означает красный цвет?": "высокий риск",
+    },
+    "Группы": {
+        "Сколько групп?": "12",
+        "Сколько денег в группе 3?": "752 000 ₸",
+        "Группа 50": "Группы 50 нет",
+        "Где деньги сейчас?": "5 994 430 ₸",
+    },
+    "Находки": {
+        "Что такое сборщик?": "много людей прислали деньги",
+        "Сколько раз сработала цепочка?": "5 раз",
+    },
+    "Качество": {
+        "Что такое точность?": "86%",
+        "Сколько ошибок?": "пропустила 3 и зря отметила 9",
+    },
+    "Отчёты": {
+        "Что в сводке?": "Для руководителя",
+        "Сколько счетов разобрано?": "ещё не смотрели 61",
+    },
+    "Граф": {
+        "Откуда пришли деньги?": "от ACC0207",
+        "Куда ушли деньги?": "на ACC0052",
+        "С кем связан этот счёт?": "ACC0055 (конец цепочки)",
+        "Что проверить?": "Спросить владельца",
+        "Заблокировать его?": "никого не блокирует",
+        "Кто такой ACC0055?": "риск 85",
+        "Кто владелец?": NO_DATA,
+    },
+}
+
+
+@pytest.mark.parametrize("screen", SIMPLE_QUESTIONS)
+def test_simple_questions_without_key(monkeypatch, screen):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = open_demo()
+    app.session_state["screen"] = "Риски" if screen == "Граф" else screen
+    app.run()
+    if screen == "Граф":
+        click(app, "Граф")
+    click(app, "Спросить")
+    for question, words in SIMPLE_QUESTIONS[screen].items():
+        reply = ask_in_chat(app, question)
+        assert words in reply.text.replace("\u00a0", " "), question
+        assert not reply.unclear
+    assert not app.exception
+
+
+def test_unclear_question_offers_ready_ones(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = open_demo()
+    click(app, "Спросить")
+    ask_in_chat(app, "Сколько операций?")
+    ideas = "Какой перевод самый крупный?"
+    assert ideas not in [button.label for button in app.button]
+    assert ask_in_chat(app, "Есть ли здесь биткоины?").unclear
+    assert ideas in [button.label for button in app.button]

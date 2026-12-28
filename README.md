@@ -5,32 +5,30 @@
 
 ## Запуск
 
-Нужен Python 3.10 или новее.
+Нужен Python 3.10 или новее. Скачайте проект и откройте терминал в его папке:
 
 ```bash
 git clone https://github.com/miras201/trace-lite.git
 cd trace-lite
-python -m venv .venv
 ```
 
-Включите окружение. Windows:
+Windows:
 
 ```bash
-.venv\Scripts\activate
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m streamlit run app.py
 ```
 
 macOS и Linux:
 
 ```bash
-source .venv/bin/activate
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run app.py
 ```
 
-Установите библиотеки и запустите:
-
-```bash
-pip install -r requirements.txt
-streamlit run app.py
-```
+Если команда `python` на Windows не находится, замените её на `py`.
 
 Приложение откроется в браузере по адресу http://localhost:8501.
 Загрузите свой CSV или включите «Показать демо-файл».
@@ -69,7 +67,9 @@ streamlit run app.py
 - История проверки: когда поставили отметку или итог и почему. Она попадает в отчёты и в Excel.
   Если итог выбран без причины, сайт просит её написать.
 - `results.csv` создаётся тем же кодом, что считает оценки в приложении.
-- Читаются файлы с разделителем `,` `;` или табуляцией, в UTF-8 и cp1251.
+- Читаются файлы с разделителем `,` `;` или табуляцией, в UTF-8, UTF-16 и cp1251, до 20 МБ.
+- После обновления страницы (F5) файл и открытый экран остаются на месте. Содержимое файла лежит
+  в памяти программы и на диск не пишется.
 
 ## Как пользоваться
 
@@ -192,8 +192,9 @@ python make_results.py
 - **Окно.** Двигается за заголовок, растягивается за любой край. Двойной щелчок по заголовку возвращает
   его на место.
 
-Чат работает и без ключа: готовые вопросы программа разбирает сама, а на остальные отвечает строками
-с открытой страницы. Под такими ответами написано «Ответ программы, без ИИ».
+Чат работает и без ключа. На частые вопросы программа отвечает сама: сколько операций, почему такой
+риск, куда ушли деньги, что значит правило, где скачать файл. Если вопрос не поняла, так и говорит и
+предлагает готовые. Под такими ответами написано «Ответ программы, без ИИ».
 
 Чтобы отвечал ИИ, нужен бесплатный ключ Gemini: создайте его на https://aistudio.google.com/apikey и
 вставьте в поле. Спрашиваем быструю модель. Если ответа нет 5 секунд, отправляем ещё один запрос, потом
@@ -246,6 +247,7 @@ GEMINI_API_KEY = "ваш ключ"
 |---|---|
 | `app.py` | интерфейс |
 | `trace_lite/loader.py` | загрузка и проверка CSV |
+| `trace_lite/opened_file.py` | какой файл открыт, чтобы он не пропал после F5 |
 | `trace_lite/rules.py` | правила поиска и пороги |
 | `trace_lite/similar_rules.py` | те же схемы, но замаскированные |
 | `trace_lite/search.py` | запускает все правила |
@@ -261,7 +263,7 @@ GEMINI_API_KEY = "ваш ключ"
 | `trace_lite/ai_key.py` | ключ Gemini: откуда берём и куда его вставить |
 | `trace_lite/chat.py`, `chat_screen.py` | чат: правила ответа и что в окне |
 | `trace_lite/chat_window.py` | вид окна чата, как его двигают и растягивают |
-| `trace_lite/local_answers.py` | ответы чата без ИИ |
+| `trace_lite/local_answers.py`, `known_questions.py` | ответы чата без ИИ |
 | `trace_lite/page_facts.py` | что видно на каждой странице, для чата |
 | `trace_lite/money.py` | сколько денег схемы осталось на счетах |
 | `trace_lite/report.py`, `pdf_page.py` | отчёты в PDF: что в них написано и как выглядит страница |
@@ -286,8 +288,11 @@ GEMINI_API_KEY = "ваш ключ"
 
 ## Тесты
 
+Здесь и в других командах `python` это Python из папки `.venv`: на Windows `.venv\Scripts\python`,
+на macOS и Linux `.venv/bin/python`.
+
 ```bash
-pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 

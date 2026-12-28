@@ -75,12 +75,15 @@ def test_everything_changes_size_together(scale):
     figure = draw_graph(
         network, places, "B", transfers, {}, accounts, near, scale=scale
     )
-    for before, after in zip(usual.data, figure.data):
-        if before.textfont.size is not None:
-            assert after.textfont.size == before.textfont.size * scale
+    # Мельче читаемого размера подписи не становятся.
+    assert figure.data[-1].textfont.size == max(usual.data[-1].textfont.size * scale, 10)
+    assert figure.data[-1].marker.size == tuple(
+        size * scale for size in usual.data[-1].marker.size
+    )
     left, right = figure.layout.xaxis.range
     wide_left, wide_right = usual.layout.xaxis.range
-    assert (right - left) * scale == pytest.approx(wide_right - wide_left)
+    # Уменьшенная картинка всё равно занимает всю ширину экрана.
+    assert (right - left) * max(scale, 1) == pytest.approx(wide_right - wide_left)
 
 
 def test_tall_picture_is_made_smaller_to_fit():

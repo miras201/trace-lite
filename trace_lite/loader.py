@@ -105,6 +105,9 @@ def summarize(transactions):
 def _decode(raw):
     if not raw.strip():
         raise LoadError("Файл пустой.")
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # Так сохраняет Excel, если выбрать «Текст в Юникоде».
+        return raw.decode("utf-16", errors="replace")
     # Excel на Windows часто сохраняет CSV в cp1251, а не в UTF-8.
     for encoding in ["utf-8-sig", "cp1251"]:
         try:

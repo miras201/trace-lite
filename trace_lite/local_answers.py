@@ -12,16 +12,25 @@ from trace_lite.chat import (
     PLACES,
     RULES,
     Reply,
+    find_names,
     place_reply,
 )
+from trace_lite.known_questions import about_card, known_answer
 from trace_lite.rules import RULE_NAMES
 from trace_lite.text import first_up, format_number, plural
 
 BY_PROGRAM = "Ответ программы, без ИИ."
 EXPLAIN = "Объясни этот счёт"
-NOTHING_FOUND = (
-    "Не нашёл этого на странице «{}». Спросите конкретнее: например, про сумму, "
-    "счёт, схему или правило."
+NOT_CLEAR = (
+    "Без ИИ я понимаю только простые вопросы, этот не понял. Спросите короче или выберите "
+    "готовый вопрос."
+)
+# Спрашивают не о данных, а куда нажать.
+WHERE = re.compile(
+    r"\bгде\b|"
+    r"как\s+(?:скач|отмет|постав|запис|загруз|открыт|сохран|увелич|посмотр|найти|сделать)|"
+    r"куда\s+(?:нажать|зайти|перейти)|скачать|открыть|загрузить|получить|excel",
+    re.IGNORECASE,
 )
 
 STEM = 5
@@ -30,7 +39,7 @@ STOP_WORDS = set(
     "под все всё всего был была было были есть нет мне меня можно нужно надо тут там "
     "здесь его она они ещё еще уже чем чего почему зачем когда сколько скажи покажи "
     "расскажи такой такое такая такие через между очень этой этом этого самый самая "
-    "самое самые".split()
+    "самое самые самую вообще файл файле файла скачать".split()
 )
 # Слова вопроса -> слова, которыми то же самое названо в фактах.
 SAME = {
@@ -40,6 +49,8 @@ SAME = {
     "мошен": "схемы", "начат": "место", "главн": "место", "опасн": "риск",
     "больш": "крупн", "напра": "отпра", "зараб": "получ", "ночны": "ночь",
     "ночью": "ночь", "ночна": "ночь", "ночно": "ночь", "конце": "последн",
+    "счето": "счет", "счета": "счет", "счете": "счет", "счету": "счет",
+    "людей": "счет", "клиен": "счет",
 }
 
 
@@ -138,7 +149,7 @@ def _quality(facts):
         return {}
     answers = {
         "Как часто система ошибается?": (
-            "На этой проверке она нашла {} из {} операций из схем, пропустила {} и "
+            "На этой проверке система нашла {} из {} операций из схем, пропустила {} и "
             "зря отметила {}. Спокойные операции не тронула: {}."
         ).format(
             facts["из них система нашла"],
@@ -203,24 +214,55 @@ READY = {
 }
 
 
-def local_reply(question, page, facts):
-    """Лучшее, что можно ответить без ИИ: строки страницы или место на сайте."""
-    words = _stems(question)
-    lines = [
-        (_score(words, "{} {}".format(title, text)), title, text)
-        for title, text in _lines(facts)
-    ]
-    best = max((line[0] for line in lines), default=0)
-    place, place_score = _best_place(words, page)
-    if place_score and place_score >= best:
-        reply = place_reply(place, page)
-    elif best:
-        found = [line[1:] for line in lines if line[0] == best]
-        reply = Reply(_join(found[:MAX_SENTENCES]))
-    else:
-        reply = Reply(NOTHING_FOUND.format(page))
+def local_reply(question, page, facts, scores, transfers):
+    """Лучшее, что можно ответить без ИИ.
+
+    Сначала частые вопросы, потом место на сайте, потом строки страницы с теми же
+    словами. Если совпало мало, честно говорим, что не поняли.
+    scores: счёт -> оценка, transfers: операция -> её два счёта.
+    """
+    named = find_names(question, scores, transfers)[1]
+    reply = _about_name(named[0], page, facts, scores, transfers) if named else None
+    if reply is None:
+        text = known_answer(question, page, facts, ready_questions(page, facts))
+        reply = Reply(text) if text else _find_answer(question, page, facts)
     reply.note = BY_PROGRAM
     return reply
+
+
+def _about_name(name, page, facts, scores, transfers):
+    """Спросили о счёте или операции, номер которых есть на странице."""
+    if page == GRAPH and name == facts["открыт счёт"]:
+        return None
+    if page == "Риски":
+        for card in facts["карточки на экране, сверху самые рискованные"]:
+            if name in (card.get("операция"), card.get("счёт")):
+                return Reply(about_card(card))
+    account = name if name in scores else max(transfers[name], key=scores.get)
+    if page == GRAPH and account == facts["открыт счёт"]:
+        return None
+    reply = place_reply("graph", page, account)
+    reply.text = "{}: риск {} из 100. {}".format(account, scores[account], reply.text)
+    return reply
+
+
+def _find_answer(question, page, facts):
+    words = _stems(question)
+    place, place_score = _best_place(words, page)
+    if place_score and WHERE.search(question):
+        return place_reply(place, page)
+    ranked = []
+    for title, text in _lines(facts):
+        score = _score(words, "{} {}".format(title, text))
+        # Из равных лучше строка без лишних слов: «Операций: 1000», а не «Операций ночью».
+        ranked.append(((score, -len(_stems(title) - words)), title, text))
+    best = max((line[0] for line in ranked), default=(0, 0))
+    if best[0] > len(words) / 2:
+        found = [line[1:] for line in ranked if line[0] == best]
+        return Reply(_join(found[:MAX_SENTENCES]))
+    if place_score > best[0]:
+        return place_reply(place, page)
+    return Reply(NOT_CLEAR, unclear=True)
 
 
 def _join(lines):
@@ -266,7 +308,7 @@ def _lines(value, title=""):
             lines += _lines(item, name)
         return lines
     if not isinstance(value, list):
-        return [(title, str(value))]
+        return [(title, format_number(value) if isinstance(value, int) else str(value))]
     lines = []
     for item in value:
         if not isinstance(item, dict):

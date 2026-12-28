@@ -96,6 +96,19 @@ STYLES = """
 [data-testid="stMultiSelect"] span:has(> button[aria-label^="Remove"]) {
     overflow: visible;
 }
+/* Подписи загрузчика файлов у Streamlit только на английском. */
+[data-testid="stFileUploaderDropzone"] > span button p,
+[data-testid="stFileUploaderDropzoneInstructions"] span {
+    font-size: 0;
+}
+[data-testid="stFileUploaderDropzone"] > span button p::after {
+    content: "Выбрать файл";
+    font-size: 1rem;
+}
+[data-testid="stFileUploaderDropzoneInstructions"] span::after {
+    content: "или перетащите CSV сюда";
+    font-size: 0.875rem;
+}
 .st-key-warm-up {
     display: none;
 }

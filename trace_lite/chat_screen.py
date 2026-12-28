@@ -99,7 +99,7 @@ def _show_panel(scores, transfers):
         for number, message in enumerate(messages):
             _show_message(number, message)
         # Готовые вопросы: по ним видно, о чём здесь можно спросить.
-        if all(message["place"] != _place(page) for message in messages):
+        if _needs_ideas(messages, page):
             for idea in ready_questions(page, page_facts()):
                 st.button(idea, key="idea {}".format(idea), on_click=_pick, args=(idea,))
 
@@ -120,6 +120,12 @@ def _show_panel(scores, transfers):
             reply = _answer(question, page, scores, transfers, messages, key)
     messages.append({"place": _place(page), "question": question, "reply": reply})
     st.rerun(scope="fragment")
+
+
+def _needs_ideas(messages, page):
+    if messages and messages[-1]["reply"].unclear:
+        return True
+    return all(message["place"] != _place(page) for message in messages)
 
 
 def _place(page):
@@ -143,7 +149,7 @@ def _answer(question, page, scores, transfers, messages, key):
     if reply is not None:
         return reply
     if not key:
-        return local_reply(question, page, facts)
+        return local_reply(question, page, facts, scores, transfers)
     labels = st.session_state["chat_labels"]
     history = [
         {"вопрос": message["question"], "ответ": _plain(message["reply"])}
@@ -153,7 +159,7 @@ def _answer(question, page, scores, transfers, messages, key):
     try:
         return _ask(message, page, labels.names(), key)
     except AiError as problem:
-        return _instead_of_ai(local_reply(question, page, facts), problem)
+        return _instead_of_ai(local_reply(question, page, facts, scores, transfers), problem)
 
 
 def _explain_account(ready, key):

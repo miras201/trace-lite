@@ -210,6 +210,8 @@ def _show_figure(transactions, scored, accounts, groups, account, scheme, contex
     )
     if only_important:
         st.caption("Скрыто обычных счетов: {}.".format(hidden))
+    elif steps == 1 and scheme and len(positions) == len(scheme_positions):
+        st.caption("Других переводов у этого счёта нет: все его связи внутри схемы.")
     elif len(positions) > len(scheme_positions):
         text = "Соседи сверху прислали деньги выбранному счёту, снизу получили от него."
         if steps == 2:

@@ -66,3 +66,9 @@ def test_excel_style_file():
 def test_thousands_separator():
     result = load(HEADER + GOOD.replace("49900", '"1,250,000"'))
     assert result.transactions.loc[0, "amount"] == 1250000
+
+
+def test_utf16_file_is_read():
+    text = DEMO_FILE.read_text(encoding="utf-8-sig")
+    result = load_transactions(text.encode("utf-16"))
+    assert len(result.transactions) == 1000

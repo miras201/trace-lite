@@ -5,10 +5,11 @@ from trace_lite.navigation import KEEP, RETURN, START
 
 
 def address(app):
-    """AppTest хранит каждый параметр адреса списком."""
+    """AppTest хранит каждый параметр адреса списком. Код файла проверяем отдельно."""
     return {
         name: value[0] if isinstance(value, list) else value
         for name, value in dict(app.query_params).items()
+        if name != "file"
     }
 
 

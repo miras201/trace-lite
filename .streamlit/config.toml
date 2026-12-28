@@ -1,8 +1,14 @@
 [server]
 showEmailPrompt = false
+# Мегабайт: это около 200 000 операций.
+maxUploadSize = 20
 
 [browser]
 gatherUsageStats = false
+
+[client]
+# Без меню разработчика и кнопки Deploy.
+toolbarMode = "minimal"
 
 [theme]
 # Цвета карточек, графа и чата подобраны для светлого фона.
