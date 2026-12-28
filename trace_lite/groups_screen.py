@@ -87,7 +87,8 @@ def _mark_button(container, group, number):
         key="mark group {}".format(number),
         on_click=toggle_accounts,
         args=(group.accounts,),
-        use_container_width=True,
+        width="stretch",
+        wrap=True,
     )
 
 
@@ -164,7 +165,7 @@ def _show_figure(transactions, group, number, accounts):
     transfers = list(group.transfers.itertuples(index=False))
     positions = place_group(transfers, group.centre)
     chart_key = "group graph {}".format(number)
-    scale = zoom_buttons(chart_key, positions)
+    scale = zoom_buttons(chart_key, positions, st.container())
     figure = draw_graph(
         build_network(transactions),
         positions,

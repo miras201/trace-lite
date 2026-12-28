@@ -7,50 +7,41 @@ from html import escape
 
 import streamlit as st
 
-LEVEL_COLORS = {"высокий": "red", "средний": "orange", "низкий": "gray"}
+from trace_lite.text import keep_numbers_whole
+
+LEVEL_CLASSES = {"высокий": "high", "средний": "medium", "низкий": "low"}
 
 
 def reasons_html(text):
     """Каждая причина на своей строке, между причинами линия."""
-    lines = []
-    for number, reason in enumerate(text.split("\n")):
-        border = "" if number == 0 else "border-top: 1px solid rgba(128, 128, 128, 0.35);"
-        # Номера счетов приходят из чужого файла, поэтому текст экранируется.
-        lines.append(
-            '<div style="padding: 6px 0; {}">{}</div>'.format(border, escape(reason))
-        )
-    return "".join(lines)
-
-
-LEVEL_TEXT_COLORS = {"высокий": "#C62F3B", "средний": "#B45309", "низкий": "#64748B"}
+    # Номера счетов приходят из чужого файла, поэтому текст экранируется.
+    lines = [
+        "<li>{}</li>".format(escape(reason))
+        for reason in keep_numbers_whole(text).split("\n")
+    ]
+    return '<ul class="trace-reasons">{}</ul>'.format("".join(lines))
 
 
 def card_html(row, subject, money, labels=(), calm=""):
-    """Карточка риска одним блоком: так страница рисуется быстрее.
+    """Строка риска одним блоком: так страница рисуется быстрее.
 
+    money: второй столбец, его может не быть, тогда причинам больше места.
     calm: подпись, которая не требует внимания, она серая, остальные красные.
     """
     badges = "".join(_badge_html(text, calm) for text in labels)
-    columns = [
-        (90, _score_html(row)),
-        (190, _lines_html(subject) + badges),
-        (180, _lines_html(money)),
-    ]
     cells = [
-        '<div style="flex: 0 0 {}px; line-height: 1.6;">{}</div>'.format(width, content)
-        for width, content in columns
+        score_html(row.risk_score, row.level),
+        "<div>{}{}</div>".format(_lines_html(subject), badges),
+        "<div>{}</div>".format(_lines_html(money)) if money else "",
+        reasons_html(row.reasons),
     ]
-    cells.append(
-        '<div style="flex: 1 1 320px;">{}</div>'.format(reasons_html(row.reasons))
-    )
-    return '<div style="display: flex; flex-wrap: wrap; gap: 4px 16px;">{}</div>'.format(
-        "".join(cells)
-    )
+    kind = "trace-row" if money else "trace-row trace-short"
+    return '<div class="{}">{}</div>'.format(kind, "".join(cells))
 
 
-def _score_html(row):
-    return '<b style="color: {}; font-size: 1.25rem;">{}</b><br>{}'.format(
-        LEVEL_TEXT_COLORS[row.level], row.risk_score, row.level
+def score_html(score, level):
+    return '<div class="trace-score {}"><b>{}</b><br>{}</div>'.format(
+        LEVEL_CLASSES[level], score, level
     )
 
 
@@ -59,51 +50,92 @@ def _lines_html(lines):
 
 
 def _badge_html(text, calm):
-    color = "#64748B" if text.lower().endswith(calm) else "#C62F3B"
-    return (
-        '<div style="margin-top: 6px;"><span style="display: inline-block; '
-        'background: {}; color: white; line-height: 1.35; border-radius: 4px; '
-        'padding: 3px 8px;">{}</span></div>'
-    ).format(color, escape(text))
+    kind = "low" if text.lower().endswith(calm) else "high"
+    return '<br><span class="trace-badge {}">{}</span>'.format(kind, escape(text))
 
 
-# Отмеченные карточки выделены красным. Крестики Streamlit очень маленькие:
-# вид не меняем, но вокруг каждого есть невидимая область для нажатия.
+# Цвета и шрифты приложения заданы в .streamlit/config.toml, здесь только то,
+# чего нет в настройках темы.
 STYLES = """
 <style>
-[class*="st-key-marked-card"] {
-    border: 2px solid #C62F3B;
-    background: rgba(198, 47, 59, 0.07);
+.high { --risk: #F0736A; }
+.medium { --risk: #E6B84C; }
+.low { --risk: #A5A293; }
+[data-testid="stHeader"] { background: transparent; pointer-events: none; }
+[data-testid="stHeader"] button { pointer-events: auto; }
+[data-testid="stMainBlockContainer"] { padding-left: 3rem; padding-right: 3rem; }
+button[kind="primary"] { color: #24251F; }
+button[kind="primary"]:hover { color: #24251F; background: #D6FF83; border-color: #D6FF83; }
+[data-testid="stPlotlyChart"], .stCustomComponentV1 { border-radius: 10px; overflow: hidden; }
+
+.st-key-topbar { padding-bottom: 14px; border-bottom: 1px solid #4B4C41; }
+.trace-brand { display: flex; align-items: baseline; gap: 12px; margin-right: 12px; white-space: nowrap; }
+.trace-brand b { font-size: 1.5rem; font-weight: 600; }
+.trace-brand span { color: #A5A293; font-size: .9rem; }
+
+.st-key-start { background: #EAE6DA; border-radius: 10px; padding: 24px; }
+.st-key-start :is(p, label, small, span) { color: #24251F; }
+.st-key-start [data-testid="stFileUploaderDropzone"] { background: #F5F2E9; border: 1px dashed #8C8B79; }
+.st-key-start [data-testid="stFileUploader"] button { background: transparent; border-color: #8C8B79; color: #24251F; }
+.st-key-start [data-testid="stFileUploader"] button:hover { background: #DEDACB; border-color: #24251F; }
+/* Streamlit пишет подписи загрузки по-английски и не даёт их поменять. */
+[data-testid="stFileUploaderDropzone"] button p, [data-testid="stFileUploaderDropzoneInstructions"] span { font-size: 0; }
+[data-testid="stFileUploaderDropzone"] button p::after { content: "Выбрать файл"; font-size: 1rem; }
+[data-testid="stFileUploaderDropzoneInstructions"] span::after { content: "или перетащите сюда CSV до 200 МБ"; font-size: .9rem; }
+
+.trace-path { display: flex; padding: 44px 32px; border-radius: 10px; background: #EAE6DA; color: #24251F; line-height: 1.45; text-align: center; }
+.trace-node { flex: none; width: 124px; }
+.trace-node b { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 50%; background: #B93A32; color: white; font-weight: 500; }
+.trace-arrow { position: relative; flex: 1; display: grid; place-items: center; height: 56px; margin: 0 -30px; color: #A8322B; font-size: .9rem; }
+.trace-arrow::before { content: ""; position: absolute; inset: 50% 8px auto 0; border-top: 3px solid; }
+.trace-arrow::after { content: ""; position: absolute; right: 0; border: 7px solid transparent; border-left: 13px solid; border-right: 0; }
+.trace-arrow span { position: relative; padding: 0 8px; background: #EAE6DA; }
+
+.trace-row { display: grid; grid-template-columns: 90px 210px 180px minmax(0, 1fr); gap: 4px 20px; line-height: 1.6; }
+.trace-score { color: #A5A293; }
+.trace-score b { color: var(--risk); font-size: 1.75rem; line-height: 1.2; font-weight: 600; }
+.trace-short { grid-template-columns: 90px 210px minmax(0, 1fr); }
+.trace-row .trace-reasons { list-style: none; margin: 0; padding: 0; }
+.trace-row .trace-reasons li { margin: 0; padding: 6px 0; line-height: 1.5; border-top: 1px solid #4B4C41; }
+.trace-row .trace-reasons li:first-child { padding-top: 0; border-top: 0; }
+.trace-badge { display: inline-block; margin-top: 6px; padding: 2px 8px; border: 1px solid; border-radius: 6px; color: var(--risk); line-height: 1.4; }
+[class*="st-key-marked-card"] { border-color: #F0736A; background: rgba(240, 115, 106, 0.09); }
+
+.trace-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 20px; margin-bottom: 14px; line-height: 1.5; }
+.trace-result b { display: block; font-weight: 600; }
+.trace-result b:first-child { color: var(--risk, inherit); font-size: 2.6rem; line-height: 1.2; }
+.trace-result span { color: #B8B4A6; }
+
+[data-testid="stFileUploader"] button[aria-label^="Remove"] { position: relative; }
+[data-testid="stFileUploader"] button[aria-label^="Remove"]::after { content: ""; position: absolute; inset: -13px -9px; }
+.st-key-warm-up { display: none; }
+@media (max-width: 1100px) {
+    .trace-row, .trace-short { grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr); }
+    .trace-row .trace-reasons { grid-column: 1 / -1; }
 }
-[data-testid="stMultiSelect"] button[aria-label^="Remove"],
-[data-testid="stMultiSelect"] [data-baseweb="tag"] [role="presentation"],
-[data-testid="stMultiSelect"] button[aria-label="Clear all"],
-[data-testid="stFileUploader"] button[aria-label^="Remove"] {
-    position: relative;
-}
-[data-testid="stMultiSelect"] button[aria-label^="Remove"]::after,
-[data-testid="stMultiSelect"] [data-baseweb="tag"] [role="presentation"]::after,
-[data-testid="stFileUploader"] button[aria-label^="Remove"]::after {
-    content: "";
-    position: absolute;
-    inset: -13px -9px;
-}
-[data-testid="stMultiSelect"] button[aria-label="Clear all"]::after {
-    content: "";
-    position: absolute;
-    inset: -8px 0 -8px -12px;
-}
-[data-testid="stMultiSelect"] span:has(> button[aria-label^="Remove"]) {
-    overflow: visible;
-}
-.st-key-warm-up {
-    display: none;
+@media (max-width: 800px) {
+    [data-testid="stMainBlockContainer"] { padding-left: 1rem; padding-right: 1rem; }
+    h1 { font-size: 2.1rem !important; }
+    .st-key-topbar > div { flex: 1 1 100%; }
+    .trace-path { flex-direction: column; align-items: center; gap: 12px; }
+    .trace-arrow { flex: none; margin: 0; }
+    .trace-arrow::before, .trace-arrow::after { display: none; }
 }
 </style>
 """
 
+
 def apply_styles():
     st.html(STYLES)
+
+
+def show_brand(place, version):
+    place.html(
+        '<div class="trace-brand"><b>TRACE Lite</b><span>версия {}</span></div>'.format(
+            version
+        ),
+        width="content",
+    )
 
 
 START_DOWNLOAD = """

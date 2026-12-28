@@ -194,12 +194,7 @@ def _show_result(title, quality, explained):
     )
 
 
-RESULT_CARD = (
-    '<div style="border: 1px solid #E5E7EB; border-left: 5px solid {}; '
-    'border-radius: 8px; padding: 12px 14px;">'
-    '<div style="font-size: 30px; line-height: 1.2;">{}</div>'
-    '<div style="font-weight: 600;">{}</div><div>{}</div></div>'
-)
+RESULT = '<div class="{}"><b>{}</b><b>{}</b><span>{}</span></div>'
 
 
 def _show_numbers(quality):
@@ -207,17 +202,16 @@ def _show_numbers(quality):
     false_alarms = quality.marked - quality.found
     calm = len(quality.table) - quality.hidden - false_alarms
     cards = [
-        ("#0F9D6B", quality.found, "Нашли верно", "Из схемы, и система отметила"),
-        ("#C62F3B", missed, "Пропустили", "Из схемы, но система не отметила"),
-        ("#E08A00", false_alarms, "Отметили зря", "Честные, но система отметила"),
-        ("#94A3B8", calm, "Верно не тронули", "Честные, и система не отметила"),
+        ("", quality.found, "Нашли верно", "Из схемы, и система отметила"),
+        ("high", missed, "Пропустили", "Из схемы, но система не отметила"),
+        ("medium", false_alarms, "Отметили зря", "Честные, но система отметила"),
+        ("low", calm, "Верно не тронули", "Честные, и система не отметила"),
     ]
     st.html(
-        '<div style="display: grid; gap: 12px; '
-        'grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));">{}</div>'.format(
+        '<div class="trace-result">{}</div>'.format(
             "".join(
-                RESULT_CARD.format(color, format_number(number), title, text)
-                for color, number, title, text in cards
+                RESULT.format(kind, format_number(number), title, text)
+                for kind, number, title, text in cards
             )
         )
     )

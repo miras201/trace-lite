@@ -4,12 +4,16 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from trace_lite.source import EXAMPLE
+from trace_lite.text import format_money
+
 APP = Path(__file__).parent.parent / "app.py"
 
 
 def open_demo():
     app = AppTest.from_file(str(APP), default_timeout=60).run()
-    return app.toggle[0].set_value(True).run()
+    click(app, "Открыть демо-файл")
+    return app
 
 
 def click(app, label):
@@ -18,7 +22,12 @@ def click(app, label):
 
 def test_analyst_path():
     app = open_demo()
-    assert [metric.value for metric in app.metric] == ["1 000", "205", "52 570 190"]
+    assert [metric.value for metric in app.metric] == [
+        "1 000",
+        "205",
+        "52 570 190",
+        "01.11.2026 – 30.11.2026",
+    ]
 
     app.session_state["screen"] = "Риски"
     app.run()
@@ -52,11 +61,11 @@ def test_empty_level_filter_stays_empty_until_choice():
     app = open_demo()
     app.session_state["screen"] = "Риски"
     app.run()
-    app.multiselect[0].set_value([]).run()
+    app.pills[0].set_value([]).run()
     app.run()
-    assert app.multiselect[0].value == []
+    assert app.pills[0].value == []
     click(app, "Низкий")
-    assert app.multiselect[0].value == ["низкий"]
+    assert app.pills[0].value == ["низкий"]
 
 
 def test_whole_group_can_be_marked_and_unmarked():
@@ -70,4 +79,26 @@ def test_whole_group_can_be_marked_and_unmarked():
     click(app, "Открыть")
     click(app, "Граф")
     assert app.session_state["graph_open"]
+    assert not app.exception
+
+
+def test_example_on_first_screen_is_real(demo_scores):
+    transactions, accounts = demo_scores
+    scores = dict(zip(accounts["account"], accounts["risk_score"]))
+    for (score, sender, _, amount, time), following in zip(EXAMPLE, EXAMPLE[1:]):
+        assert scores[sender] == score
+        rows = transactions[
+            (transactions["sender_account"] == sender)
+            & (transactions["receiver_account"] == following[1])
+        ]
+        row = rows[rows["amount"].map(format_money) == amount].iloc[0]
+        assert row["timestamp"].strftime("%d.%m %H:%M") == time
+    assert scores[EXAMPLE[-1][1]] == EXAMPLE[-1][0]
+
+
+def test_demo_can_be_closed():
+    app = open_demo()
+    click(app, "Закрыть демо-файл")
+    assert app.title[0].value == "Какие переводы проверить первыми?"
+    assert not app.metric
     assert not app.exception

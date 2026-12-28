@@ -11,7 +11,12 @@ from trace_lite.graph import (
     place_neighbours,
     place_scheme,
 )
-from trace_lite.graph_figure import SMALLEST_FIT, draw_graph, fit_scale
+from trace_lite.graph_figure import (
+    SMALLEST_FIT,
+    SMALLEST_TEXT,
+    draw_graph,
+    fit_scale,
+)
 from trace_lite.groups import find_groups
 from trace_lite.links import CASUAL, STRONG, find_links, keep_important, link_text
 from trace_lite.scoring import score_file
@@ -68,7 +73,7 @@ def test_only_important_accounts_are_kept():
 
 
 @pytest.mark.parametrize("scale", [0.4, 1, 2])
-def test_everything_changes_size_together(scale):
+def test_picture_changes_size(scale):
     network, near, places, accounts, transfers, _ = prepare(CHAIN + FRIEND, "B")
     places = place_neighbours(network, "B", places, near)
     usual = draw_graph(network, places, "B", transfers, {}, accounts, near)
@@ -77,10 +82,14 @@ def test_everything_changes_size_together(scale):
     )
     for before, after in zip(usual.data, figure.data):
         if before.textfont.size is not None:
-            assert after.textfont.size == before.textfont.size * scale
+            # Подписи не бывают слишком мелкими.
+            expected = before.textfont.size * max(scale, SMALLEST_TEXT)
+            assert after.textfont.size == expected
     left, right = figure.layout.xaxis.range
     wide_left, wide_right = usual.layout.xaxis.range
-    assert (right - left) * scale == pytest.approx(wide_right - wide_left)
+    # Уменьшенная картинка по-прежнему занимает всю ширину.
+    assert (right - left) * max(scale, 1) == pytest.approx(wide_right - wide_left)
+    assert (figure.layout.height < usual.layout.height) == (scale < 1)
 
 
 def test_tall_picture_is_made_smaller_to_fit():

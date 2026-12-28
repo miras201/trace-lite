@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Реестр операций</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main id="registry" class="registry">
+    <div class="toolbar">
+      <label class="search">
+        <span class="hidden-label">Поиск по операции или счёту</span>
+        <input id="search" type="search" placeholder="Найти операцию или счёт" autocomplete="off">
+      </label>
+      <div class="levels" id="levels" role="group" aria-label="Уровень риска"></div>
+    </div>
+    <div class="shares" id="shares" aria-hidden="true"></div>
+    <div id="workspace" class="workspace">
+      <section class="table-area" aria-label="Операции">
+        <div class="table-scroll" id="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" data-sort="score"><button type="button">Риск<span></span></button></th>
+                <th scope="col">Операция</th>
+                <th scope="col" data-sort="order"><button type="button">Дата и время<span></span></button></th>
+                <th scope="col">Отправитель</th>
+                <th scope="col">Получатель</th>
+                <th scope="col" data-sort="amount" class="number"><button type="button">Сумма<span></span></button></th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div class="empty" id="empty" hidden>
+            <strong>Ничего не найдено</strong>
+            <span>Измените запрос или выберите другой уровень риска.</span>
+            <button type="button" id="reset">Показать все операции</button>
+          </div>
+        </div>
+        <footer class="pages">
+          <span id="range" aria-live="polite"></span>
+          <div class="page-controls">
+            <label class="hidden-label" for="page-size">Строк на странице</label>
+            <select id="page-size">
+              <option value="12">по 12 строк</option>
+              <option value="50">по 50 строк</option>
+              <option value="100">по 100 строк</option>
+            </select>
+            <button type="button" id="prev" aria-label="Предыдущая страница">‹</button>
+            <span id="page-label"></span>
+            <button type="button" id="next" aria-label="Следующая страница">›</button>
+          </div>
+        </footer>
+      </section>
+      <button type="button" class="scrim" id="scrim" aria-label="Закрыть сведения"></button>
+      <aside class="detail" id="detail" aria-label="Сведения об операции"></aside>
+    </div>
+  </main>
+</body>
+</html>

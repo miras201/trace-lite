@@ -2,7 +2,6 @@
 
 from hashlib import sha256
 from math import ceil
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -33,38 +32,31 @@ from trace_lite.reviews import (
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
+from trace_lite.source import current_file, is_demo, show_source, show_start
 from trace_lite.text import format_money, format_number
-from trace_lite.ui import apply_styles, card_html
+from trace_lite.transaction_table import show_registry
+from trace_lite.ui import apply_styles, card_html, show_brand
 
-DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
 LEVELS = ["высокий", "средний", "низкий"]
+BACK = {"Данные": "← Назад к данным", "Группы": "← Назад к группе"}
 
 
-def read_source():
-    """Возвращает имя файла и его содержимое."""
-    uploaded = st.file_uploader("CSV-файл с транзакциями", type=["csv"])
-    if uploaded is not None:
-        return uploaded.name, uploaded.getvalue()
-    if st.toggle("Показать демо-файл"):
-        return DEMO_FILE.name, DEMO_FILE.read_bytes()
-    return None, None
-
-
-def show_data(result):
+def show_data(result, scored):
     note_button("Данные")
     summary = summarize(result.transactions)
-    left, middle, right = st.columns(3)
-    left.metric("Транзакций", format_number(summary["transactions"]))
-    middle.metric("Счетов", format_number(summary["accounts"]))
-    right.metric("Общая сумма, ₸", format_number(summary["total_amount"]))
-    st.write(
-        "Период: с {} по {}".format(
+    count, people, total, period = st.columns([1, 1, 1.4, 2])
+    count.metric("Транзакций", format_number(summary["transactions"]))
+    people.metric("Счетов", format_number(summary["accounts"]))
+    total.metric("Общая сумма, ₸", format_number(summary["total_amount"]))
+    period.metric(
+        "Период",
+        "{} – {}".format(
             summary["first"].strftime("%d.%m.%Y"),
             summary["last"].strftime("%d.%m.%Y"),
-        )
+        ),
     )
 
     if len(result.problems) > 0:
@@ -75,24 +67,10 @@ def show_data(result):
             column_config={"line": "Строка файла", "reason": "Что не так"},
         )
 
-    st.dataframe(
-        result.transactions,
-        hide_index=True,
-        column_config={
-            "transaction_id": "Операция",
-            "timestamp": st.column_config.DatetimeColumn(
-                "Дата и время", format="DD.MM.YYYY HH:mm:ss"
-            ),
-            "sender_account": "Отправитель",
-            "receiver_account": "Получатель",
-            "amount": st.column_config.NumberColumn("Сумма, ₸", format="localized"),
-            "channel": "Канал",
-            "city": "Город",
-            "sender_account_age_days": st.column_config.NumberColumn(
-                "Возраст счёта отправителя, дней", format="%d"
-            ),
-        },
-    )
+    account = show_registry(result.transactions, scored, st.session_state["file_id"])
+    if account is not None:
+        open_graph(account)
+        st.rerun()
 
 
 def reason_column(title, reasons):
@@ -107,7 +85,7 @@ def open_graph(account):
 
 
 def close_graph():
-    """Возвращает туда, откуда граф открыли: к рискам или к группе."""
+    """Возвращает туда, откуда граф открыли: к данным, рискам или группе."""
     st.session_state["graph_open"] = False
 
 
@@ -134,25 +112,25 @@ def choose_page(page_key, pages):
     page = min(max(st.session_state.setdefault(page_key, 1), 1), pages)
     if pages == 1:
         return page
-    back, label, forward, _ = st.columns([1, 2.6, 1, 9.4], vertical_alignment="center")
-    back.button(
+    row = st.container(horizontal=True, vertical_alignment="center")
+    row.button(
         ":material/chevron_left:",
         key="back",
         help="Предыдущая страница",
         disabled=page == 1,
         on_click=change_page,
         args=(page_key, -1, pages),
-        use_container_width=True,
+        width=64,
     )
-    label.write("Страница {} из {}".format(page, pages))
-    forward.button(
+    row.markdown("Страница {} из {}".format(page, pages), width="content")
+    row.button(
         ":material/chevron_right:",
         key="forward",
         help="Следующая страница",
         disabled=page == pages,
         on_click=change_page,
         args=(page_key, 1, pages),
-        use_container_width=True,
+        width=64,
     )
     return page
 
@@ -210,7 +188,7 @@ def show_risk_row(row, is_transfer, account_scores):
     style = "marked card" if is_marked(row, is_transfer) else "card"
     card_key = "{} {}".format(style, row[0])
     with st.container(border=True, key=card_key):
-        info, action = st.columns([9, 1.6])
+        info, action = st.columns([9, 1.5])
         info.html(card_html(row, subject, money, labels, ORDINARY.lower()))
         opened = action.button(
             "Граф",
@@ -236,7 +214,7 @@ def show_risk_row(row, is_transfer, account_scores):
 def show_risks(scored, accounts, file_name):
     """Фрагмент: при листании обновляется только список, а не вся страница."""
     note_button("Риски → весь экран")
-    left, middle, checked, done, right = st.columns([1, 1, 1, 1, 1.2])
+    left, middle, checked, done, right = st.columns([1, 1, 1, 1, 1.4])
     left.metric("Операций 70+", int((scored["risk_score"] >= HIGH).sum()))
     middle.metric("Счетов 70+", int((accounts["risk_score"] >= HIGH).sum()))
     checked.metric(
@@ -265,7 +243,8 @@ def show_risks(scored, accounts, file_name):
         "владелец счёта с высоким риском сам может быть жертвой."
     )
 
-    subject = st.radio(
+    left, right = st.columns([1.5, 1])
+    subject = left.radio(
         "Что показать",
         ["Операции", "Счета"],
         captions=[
@@ -275,11 +254,15 @@ def show_risks(scored, accounts, file_name):
         horizontal=True,
         key="subject",
     )
-    levels = st.multiselect(
+    counts = (scored if subject == "Операции" else accounts)["level"].value_counts()
+    levels = right.pills(
         "Уровень риска",
         LEVELS,
+        selection_mode="multi",
         key="levels",
-        placeholder="Выберите уровень",
+        format_func=lambda level: "{} {}".format(
+            level.capitalize(), format_number(counts.get(level, 0))
+        ),
     )
     if not levels:
         ask_for_level()
@@ -404,11 +387,6 @@ def analyse(raw):
     return result, findings, scored, accounts, groups
 
 
-def is_demo(raw):
-    """Файл кейса. Git на Windows меняет концы строк, поэтому их не сравниваем."""
-    return raw.splitlines() == DEMO_FILE.read_bytes().splitlines()
-
-
 def prepare_state(raw, accounts, groups):
     """Начальные значения. У каждого файла свои отметки и выбранный счёт."""
     file_id = sha256(raw).hexdigest()
@@ -432,25 +410,27 @@ def prepare_state(raw, accounts, groups):
 def main():
     st.set_page_config(page_title="TRACE Lite", layout="wide")
     apply_styles()
-    st.title("TRACE Lite")
-    st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
-    st.caption("Версия {}".format(VERSION))
-
+    # Верхняя строка: название, экраны и файл. Работа начинается сразу под ней.
+    topbar = st.container(horizontal=True, vertical_alignment="center", key="topbar")
+    show_brand(topbar, VERSION)
+    menu = topbar.container()
     show_notes_panel()
-    note_button("Верх страницы → заголовок и загрузка файла")
-    file_name, raw = read_source()
-    if raw is None:
-        st.info("Загрузите CSV-файл или включите демо-файл.")
+
+    file_name, raw = current_file()
+    problem = None
+    if raw is not None:
+        try:
+            result, findings, scored, accounts, groups = analyse(raw)
+        except LoadError as error:
+            problem = str(error)
+    if raw is None or problem:
+        show_start(problem)
         return
-    try:
-        result, findings, scored, accounts, groups = analyse(raw)
-    except LoadError as error:
-        st.error(str(error))
-        return
+    show_source(topbar, file_name)
     transactions = result.transactions
 
     prepare_state(raw, accounts, groups)
-    screen = st.segmented_control(
+    screen = menu.segmented_control(
         "Экран",
         SCREENS,
         key="screen",
@@ -460,8 +440,7 @@ def main():
     keep_scroll()
     is_graph = st.session_state["graph_open"]
     if is_graph:
-        back = "← Назад к группе" if screen == "Группы" else "← Назад к рискам"
-        st.button(back, on_click=close_graph)
+        st.button(BACK.get(screen, "← Назад к рискам"), on_click=close_graph, type="tertiary")
         show_graph(transactions, findings, scored, accounts, groups, file_name)
     elif screen == "Риски":
         show_risks(scored, accounts, file_name)
@@ -472,7 +451,8 @@ def main():
     elif screen == "Качество":
         show_quality(file_name, transactions, scored, is_demo(raw))
     else:
-        show_data(result)
+        show_data(result, scored)
+    st.caption("Оценки помогают выбрать, что проверить. Решение принимает человек.")
     if not is_graph:
         warm_up_charts()
 

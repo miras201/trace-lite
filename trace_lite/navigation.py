@@ -57,7 +57,7 @@ SCROLL = """
     const start = () => {{
         const menu = document.querySelector(".st-key-screen");
         const gap = menu.getBoundingClientRect().top - page.getBoundingClientRect().top;
-        return Math.max(0, page.scrollTop + gap - 70);
+        return Math.max(0, page.scrollTop + gap - 20);
     }};
     const saved = state.places["{place}"];
     const goal = () => {{

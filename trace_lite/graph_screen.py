@@ -16,6 +16,7 @@ from trace_lite.links import find_links, keep_important, link_text
 from trace_lite.notes import note_button
 from trace_lite.report import build_report
 from trace_lite.reviews import (
+    ORDINARY,
     OUTCOMES,
     account_labels,
     set_comment,
@@ -30,7 +31,7 @@ from trace_lite.text import (
     format_number,
     keep_numbers_whole,
 )
-from trace_lite.ui import LEVEL_COLORS, reasons_html, start_download
+from trace_lite.ui import card_html, start_download
 from trace_lite.zoom import zoom_buttons
 
 CONTEXT = {
@@ -56,7 +57,9 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
     names = list(accounts.index)
     if st.session_state.get("account") not in accounts.index:
         st.session_state["account"] = names[0]
-    account = st.selectbox(
+    # Заголовок и оба выбора в одной строке: граф виден без прокрутки.
+    title, first, second = st.columns([2.2, 1.6, 2.6], vertical_alignment="bottom")
+    account = first.selectbox(
         "Счёт, сначала самые рискованные",
         names,
         key="account",
@@ -64,13 +67,12 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
             name, accounts.loc[name, "risk_score"]
         ),
     )
-    st.header("Граф связей: {}".format(account))
-    _show_summary(account, accounts.loc[account])
+    title.header("Граф связей: {}".format(account))
 
     schemes = account_schemes(findings, transactions, account)
     scheme = None
     if schemes:
-        number = st.selectbox(
+        number = second.selectbox(
             "Схема",
             range(len(schemes)),
             format_func=lambda item: "{}, операций: {}".format(
@@ -79,6 +81,8 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
             key="scheme {}".format(account),
         )
         scheme = schemes[number]
+    _show_summary(account, accounts.loc[account])
+    if scheme:
         if account not in scheme.accounts:
             st.caption(
                 "Сам счёт не отмечен: он только отправил или получил один из "
@@ -102,31 +106,23 @@ def _show_summary(account, row):
     is_marked = account in st.session_state["marked_accounts"]
     card_key = "marked card graph" if is_marked else "card graph"
     with st.container(border=True, key=card_key):
-        score, money, reasons, action = st.columns([1.1, 2, 5, 2])
-        score.markdown(
-            ":{}[**{}**]  \n{}".format(
-                LEVEL_COLORS[row["level"]], row["risk_score"], row["level"]
-            )
-        )
-        money.text(
-            "получил {}\nотправил {}".format(
-                format_money(row["received"]), format_money(row["sent"])
-            )
-        )
-        reasons.html(reasons_html(row["reasons"]))
+        info, action = st.columns([9, 2])
+        outcome = st.session_state["outcomes"].get(account)
+        status = outcome or ("Отмечен для проверки" if is_marked else "")
+        money = [
+            "получил {}".format(format_money(row["received"])),
+            "отправил {}".format(format_money(row["sent"])),
+        ]
+        labels = [status] if status else []
+        info.html(card_html(row, money, [], labels, ORDINARY.lower()))
         action.button(
             "Снять отметку" if is_marked else "Отметить для проверки",
             on_click=toggle_accounts,
             args=([account],),
             type="secondary" if is_marked else "primary",
+            width="stretch",
+            wrap=True,
         )
-        outcome = st.session_state["outcomes"].get(account)
-        if is_marked or outcome:
-            action.markdown(
-                ":{}-background[**{}**]".format(
-                    "red" if is_marked else "gray", outcome or "Отмечен для проверки"
-                )
-            )
         note_button("Граф → карточка счёта {}".format(account), action)
 
 
@@ -141,7 +137,8 @@ def _show_figure(transactions, scored, accounts, groups, account, scheme, contex
     if st.session_state.pop("account_clicked", False):
         st.rerun()
     # Ключ свой у каждой схемы, поэтому каждая начинается с первого варианта.
-    context = st.radio(
+    choice, size = st.columns([1.4, 1], vertical_alignment="bottom")
+    context = choice.radio(
         "Что показать на графе",
         list(CONTEXT) if scheme else list(CONTEXT)[1:],
         key=context_key,
@@ -175,7 +172,7 @@ def _show_figure(transactions, scored, accounts, groups, account, scheme, contex
     for name, label in account_labels().items():
         roles[name] = "<br>".join(filter(None, [roles.get(name), label]))
 
-    scale = zoom_buttons(chart_key, positions)
+    scale = zoom_buttons(chart_key, positions, size)
     figure = draw_graph(
         network, positions, account, transfers, roles, accounts, near, scale=scale
     )
@@ -195,7 +192,7 @@ def _show_figure(transactions, scored, accounts, groups, account, scheme, contex
         )
     )
     st.caption(
-        "Число в узле: риск счёта. Красный: высокий, оранжевый: средний, серый: "
+        "Число в узле: риск счёта. Красный: высокий, жёлтый: средний, серый: "
         "низкий. Чёрная рамка: выбранный счёт. Квадрат: похож на магазин. Красные "
         "стрелки: схема, серые: остальные переводы. Нажмите на узел, чтобы открыть счёт."
     )

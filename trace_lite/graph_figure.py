@@ -9,13 +9,17 @@ from trace_lite.graph import looks_like_shop
 from trace_lite.links import visible_links
 from trace_lite.text import format_money
 
-LEVEL_FILL = {"высокий": "#C62F3B", "средний": "#D97706", "низкий": "#64748B"}
-SCHEME_LINE = "#C62F3B"
+# Граф лежит на той же светлой «бумаге», что и реестр операций.
+PAPER = "#EAE6DA"
+LEVEL_FILL = {"высокий": "#B93A32", "средний": "#DDA63A", "низкий": "#6E6F62"}
+SCHEME_LINE = "#A8322B"
 # Слабо связанное с группой: те же цвета, но бледные.
-WEAK_FILL = {"высокий": "#EBB1B6", "средний": "#F3CFA3", "низкий": "#CBD2DB"}
-WEAK_LINE = "#E3A3A9"
-OTHER_LINE = "#B6BEC9"
-TEXT = "#1F2937"
+WEAK_FILL = {"высокий": "#E3B3AC", "средний": "#EBD6A4", "низкий": "#CBC8BA"}
+WEAK_LINE = "#CF9A92"
+OTHER_LINE = "#A5A293"
+OTHER_TEXT = "#5F6054"
+TEXT = "#24251F"
+FONT = "Manrope, Segoe UI, sans-serif"
 NODE_SIZE = 46
 SMALL_NODE_SIZE = 34
 # Место для подписей сверху и снизу от крайних узлов.
@@ -26,6 +30,8 @@ MIN_HEIGHT = 300
 SCREEN_HEIGHT = 620
 MAX_HEIGHT = 900
 SMALLEST_FIT = 0.6
+# Подписи уменьшаются слабее, чем рисунок, чтобы их можно было прочитать.
+SMALLEST_TEXT = 0.85
 # Больше подписей на серых стрелках сливаются.
 MAX_LINK_LABELS = 10
 
@@ -85,13 +91,13 @@ def draw_graph(
     figure.update_layout(
         height=int(height),
         margin={"l": 10, "r": 10, "t": 10, "b": 10},
-        plot_bgcolor="white",
-        paper_bgcolor="white",
+        plot_bgcolor=PAPER,
+        paper_bgcolor=PAPER,
         showlegend=False,
         dragmode="pan",
         clickmode="event+select",
-        font={"color": TEXT, "size": 14},
-        hoverlabel={"font": {"size": 14}},
+        font={"family": FONT, "color": TEXT, "size": 14},
+        hoverlabel={"font": {"size": 14, "color": PAPER}, "bgcolor": TEXT},
         xaxis={"visible": False, "range": x_range},
         yaxis={"visible": False, "range": y_range},
     )
@@ -117,7 +123,8 @@ def _ranges(positions, account, scale, height):
     x_centre, y_centre = (left + right) / 2, (bottom + top) / 2
     if scale > 1 and account in positions:
         x_centre, y_centre = positions[account]
-    x_half = (right - left) / scale / 2
+    # По ширине место есть всегда: уменьшаем только высоту, так подписям свободнее.
+    x_half = (right - left) / max(scale, 1) / 2
     y_half = height / scale / 2
     return [x_centre - x_half, x_centre + x_half], [y_centre - y_half, y_centre + y_half]
 
@@ -126,6 +133,7 @@ def _resize(figure, scale):
     """Узлы, подписи и стрелки меняются вместе с рисунком."""
     if scale == 1:
         return
+    text_scale = max(scale, SMALLEST_TEXT)
     for trace in figure.data:
         if trace.marker.size is not None:
             size = trace.marker.size
@@ -134,14 +142,14 @@ def _resize(figure, scale):
                 [item * scale for item in size] if many else size * scale
             )
         if trace.textfont.size is not None:
-            trace.textfont.size *= scale
+            trace.textfont.size *= text_scale
     for note in figure.layout.annotations:
         if note.showarrow:
             note.standoff *= scale
             note.startstandoff *= scale
             note.arrowwidth = max(1, note.arrowwidth * scale)
         else:
-            note.font.size *= scale
+            note.font.size *= text_scale
 
 
 def _add_arrow(
@@ -215,7 +223,7 @@ def _add_label(
         y=start[1] + (end[1] - start[1]) * share,
         text=text,
         showarrow=False,
-        bgcolor="white",
+        bgcolor=PAPER,
         borderpad=2,
         font={"size": 13, "color": SCHEME_LINE},
     )
@@ -230,9 +238,9 @@ def _add_link_labels(figure, positions, links):
             y=(start[1] + end[1]) / 2,
             text=format_money(edge["amount"]),
             showarrow=False,
-            bgcolor="white",
+            bgcolor=PAPER,
             borderpad=1,
-            font={"size": 12, "color": "#64748B"},
+            font={"size": 12, "color": OTHER_TEXT},
         )
 
 
@@ -260,6 +268,11 @@ def _add_edge_hints(figure, positions, hints):
     )
 
 
+def _score_color(level, weak):
+    """Число в узле: тёмное на светлых цветах, белое на тёмных."""
+    return TEXT if weak or level == "средний" else "white"
+
+
 def _add_nodes(
     figure, network, positions, account, in_scheme, roles, accounts, weak_accounts
 ):
@@ -275,7 +288,7 @@ def _add_nodes(
         sizes.append(NODE_SIZE if name in in_scheme else SMALL_NODE_SIZE)
         fill = WEAK_FILL if name in weak_accounts else LEVEL_FILL
         colors.append(fill[row["level"]])
-        borders.append("#111827" if name == account else "white")
+        borders.append(TEXT if name == account else PAPER)
         widths.append(4 if name == account else 1)
         symbols.append("square" if shop else "circle")
         scores.append(str(row["risk_score"]))
@@ -321,7 +334,10 @@ def _add_nodes(
             textposition="middle center",
             textfont={
                 "size": 14,
-                "color": [TEXT if name in weak_accounts else "white" for name in names],
+                "color": [
+                    _score_color(accounts.loc[name, "level"], name in weak_accounts)
+                    for name in names
+                ],
             },
             customdata=[[name] for name in names],
             hovertext=hovers,

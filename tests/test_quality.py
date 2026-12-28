@@ -101,7 +101,8 @@ def test_answers_to_another_file_are_rejected(demo_scores):
 
 
 def test_version_is_always_visible():
-    assert "Версия {}".format(VERSION) in [item.value for item in open_demo().caption]
+    pages = [text.proto.body for text in open_demo().get("html")]
+    assert any("версия {}".format(VERSION) in page for page in pages)
 
 
 def test_system_grade_does_not_pretend_to_be_about_file():
