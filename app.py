@@ -9,6 +9,7 @@ import streamlit as st
 
 from trace_lite import VERSION
 from trace_lite.chat_screen import show_chat
+from trace_lite.downloads import download_worklist, source_text
 from trace_lite.graph_screen import show_graph
 from trace_lite.groups import find_groups
 from trace_lite.groups_screen import show_groups
@@ -28,6 +29,7 @@ from trace_lite.page_facts import (
     start_facts,
 )
 from trace_lite.quality_screen import show_quality
+from trace_lite.reports_screen import show_reports
 from trace_lite.reviews import (
     ORDINARY,
     account_labels,
@@ -40,8 +42,7 @@ from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
-from trace_lite.ui import apply_styles, card_html, download_excel
-from trace_lite.worklist import build_worklist
+from trace_lite.ui import apply_styles, card_html
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
@@ -241,25 +242,6 @@ def show_risk_row(row, is_transfer, account_scores):
             st.rerun()
 
 
-def download_worklist(scored, accounts, groups, findings, file_name):
-    review = {
-        "labels": account_labels(),
-        "comments": st.session_state["comments"],
-        "marked_transfers": st.session_state["marked_transfers"],
-    }
-    source = "{}, операций: {}".format(file_name, format_number(len(scored)))
-    download_excel(
-        "worklist.xlsx",
-        build_worklist,
-        scored,
-        accounts,
-        groups,
-        findings,
-        review,
-        source,
-    )
-
-
 @st.fragment
 def show_risks(scored, accounts, groups, findings, file_name):
     """Фрагмент: при листании обновляется только список, а не вся страница."""
@@ -287,7 +269,8 @@ def show_risks(scored, accounts, groups, findings, file_name):
         use_container_width=True,
         help="Кого проверить, почему, где деньги и что вы решили",
     ):
-        download_worklist(scored, accounts, groups, findings, file_name)
+        source = source_text(file_name, scored)
+        download_worklist(scored, accounts, groups, findings, source)
     st.write(
         "70+ означает высокий риск. Оценка показывает, что проверить первым. Она не доказывает вину: "
         "владелец счёта с высоким риском сам может быть жертвой."
@@ -459,7 +442,8 @@ def prepare_state(raw, accounts, groups):
     file_id = sha256(raw).hexdigest()
     if st.session_state.get("file_id") != file_id:
         open_review(file_id)
-        st.session_state.pop("account", None)
+        for name in ("account", "last_account", "last_group"):
+            st.session_state.pop(name, None)
         st.session_state["graph_open"] = False
         st.session_state["group"] = None
     defaults = {
@@ -518,6 +502,8 @@ def main():
         show_findings(transactions, findings)
     elif screen == "Качество":
         show_quality(file_name, transactions, scored, is_demo(raw))
+    elif screen == "Отчёты":
+        show_reports(transactions, findings, scored, accounts, groups, file_name)
     else:
         show_data(result)
     if not is_graph:

@@ -7,7 +7,6 @@ from html import escape
 
 import streamlit as st
 
-EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 LEVEL_COLORS = {"высокий": "red", "средний": "orange", "низкий": "gray"}
 
 
@@ -141,16 +140,3 @@ def start_download(data, name, mime):
         ),
         unsafe_allow_javascript=True,
     )
-
-
-def download_excel(name, build, *args):
-    """build(*args) собирает файл. Без openpyxl говорим, что поставить."""
-    try:
-        data = build(*args)
-    except ImportError:
-        st.error(
-            "Нет библиотеки для Excel. В папке проекта выполните команду "
-            "pip install -r requirements.txt и запустите сайт заново."
-        )
-        return
-    start_download(data, name, EXCEL_TYPE)

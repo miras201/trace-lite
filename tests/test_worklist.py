@@ -1,11 +1,13 @@
 """Рабочий список для Excel."""
 
+from datetime import datetime
 from io import BytesIO
 
 import pytest
 from openpyxl import load_workbook
 
 from tests.test_app import click, open_demo
+from tests.test_groups_and_report import HISTORY
 from tests.test_rules import DEMO_FILE
 from trace_lite.groups import find_groups
 from trace_lite.loader import load_transactions
@@ -21,6 +23,7 @@ def book(demo_scores):
         "labels": {"ACC0207": "проверять дальше", "ACC0005": "отмечен"},
         "comments": {"ACC0207": "=1+1", "ACC0001": "Знакомый\x00"},
         "marked_transfers": {scored["transaction_id"].iloc[-1]},
+        "history": HISTORY,
     }
     groups = find_groups(scored, findings)
     data = build_worklist(scored, accounts, groups, findings, review, "demo.csv")
@@ -57,6 +60,12 @@ def test_transfers_and_groups_are_listed(book, demo_scores):
     assert len(transfers) == int((scored["risk_score"] >= 40).sum()) + 1
     assert transfers[-1]["Отмечена"] == "да"
     assert len(rows_of(book["Группы"])) == 12
+
+
+def test_history_is_listed(book):
+    row = rows_of(book["История"])[0]
+    assert row["Когда"] == datetime(2026, 12, 28, 19, 40, 5)
+    assert row["Комментарий"] == HISTORY[0]["text"]
 
 
 def test_button_builds_worklist():

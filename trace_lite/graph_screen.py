@@ -3,6 +3,7 @@
 import pandas as pd
 import streamlit as st
 
+from trace_lite.downloads import download_account, source_text
 from trace_lite.graph import (
     account_schemes,
     build_network,
@@ -15,10 +16,11 @@ from trace_lite.graph_figure import draw_graph
 from trace_lite.links import find_links, keep_important, link_text
 from trace_lite.money import money_text, trace_money
 from trace_lite.page_facts import graph_facts, remember_page
-from trace_lite.report import build_report
 from trace_lite.reviews import (
     OUTCOMES,
     account_labels,
+    history_of,
+    moment,
     set_comment,
     set_outcome,
     toggle_accounts,
@@ -29,10 +31,9 @@ from trace_lite.text import (
     first_up,
     format_duration,
     format_money,
-    format_number,
     keep_numbers_whole,
 )
-from trace_lite.ui import LEVEL_COLORS, reasons_html, start_download
+from trace_lite.ui import LEVEL_COLORS, reasons_html
 from trace_lite.zoom import zoom_buttons
 
 CONTEXT = {
@@ -66,6 +67,7 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
             name, accounts.loc[name, "risk_score"]
         ),
     )
+    st.session_state["last_account"] = account
     st.header("Граф связей: {}".format(account))
     _show_summary(account, accounts.loc[account])
 
@@ -107,7 +109,7 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
         _show_money(trace_money(transactions, scheme.reasons))
         _show_scenario(scheme)
     _show_outcome(account)
-    source = "{}, операций: {}".format(file_name, format_number(len(transactions)))
+    source = source_text(file_name, transactions)
     # Открытая на экране схема идёт в отчёте первой.
     ordered = [scheme] + [item for item in schemes if item is not scheme] if scheme else []
     _show_report(account, ordered, transactions, scored, accounts, source)
@@ -305,25 +307,30 @@ def _show_outcome(account):
         on_change=lambda: set_outcome(account, st.session_state[outcome_key]),
     )
     comment_key = "comment {}".format(account)
+    has_outcome = account in st.session_state["outcomes"]
+    if has_outcome and account not in st.session_state["comments"]:
+        st.warning("Напишите, почему вы так решили. Причина попадёт в отчёт.")
     st.text_area(
-        "Комментарий аналитика, попадёт в отчёт",
+        "Почему такой итог" if has_outcome else "Комментарий аналитика",
+        help="Попадёт в отчёт и в историю",
         value=st.session_state["comments"].get(account, ""),
         key=comment_key,
         on_change=lambda: set_comment(account, st.session_state[comment_key]),
     )
+    records = history_of([account])
+    if records:
+        with st.expander("История проверки, записей: {}".format(len(records))):
+            for record in reversed(records):
+                # Комментарий пишет человек, поэтому выводим его без разметки.
+                st.text(_record_text(record))
+
+
+def _record_text(record):
+    text = "{}  {}".format(moment(record).strftime("%d.%m.%Y %H:%M"), record["action"])
+    return "{}: {}".format(text, record["text"]) if record["text"] else text
 
 
 def _show_report(account, schemes, transactions, scored, accounts, source):
     st.subheader("Отчёт")
     if st.button("Скачать отчёт в PDF", type="primary"):
-        report = build_report(
-            account,
-            schemes,
-            transactions,
-            scored,
-            accounts,
-            account_labels().get(account, ""),
-            st.session_state["comments"].get(account, ""),
-            source,
-        )
-        start_download(report, "report_{}.pdf".format(account), "application/pdf")
+        download_account(account, schemes, transactions, scored, accounts, source)

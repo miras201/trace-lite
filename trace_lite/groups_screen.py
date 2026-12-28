@@ -2,20 +2,18 @@
 
 import streamlit as st
 
+from trace_lite.downloads import download_group, source_text
 from trace_lite.graph import MAX_CIRCLE, build_network, place_group
 from trace_lite.graph_figure import draw_graph
 from trace_lite.money import money_text
 from trace_lite.page_facts import group_facts, groups_facts, remember_page
-from trace_lite.report import build_group_report
 from trace_lite.reviews import account_labels, toggle_accounts
 from trace_lite.text import (
     first_up,
     format_money,
-    format_number,
     keep_numbers_whole,
     plural,
 )
-from trace_lite.ui import start_download
 from trace_lite.zoom import zoom_buttons
 
 MONEY_HELP = (
@@ -51,7 +49,7 @@ def show_groups(transactions, groups, scored, accounts, file_name):
     number = st.session_state.get("group")
     if number is not None and number < len(groups):
         st.button("← Назад к группам", on_click=close_group)
-        source = "{}, операций: {}".format(file_name, format_number(len(transactions)))
+        source = source_text(file_name, transactions)
         _show_group(transactions, groups[number], number, scored, accounts, source)
         return
 
@@ -137,6 +135,7 @@ def _size_text(group):
 def _show_group(transactions, group, number, scored, accounts, source):
     accounts = accounts.set_index("account")
     remember_page("Группы", group_facts, group, number, accounts)
+    st.session_state["last_group"] = number
     st.header("Группа {}".format(number + 1))
     entered, left, size, action = st.columns(
         [2, 2.6, 2, 2], vertical_alignment="center"
@@ -152,16 +151,7 @@ def _show_group(transactions, group, number, scored, accounts, source):
     if action.button(
         "Отчёт в PDF", key="group report", type="primary", use_container_width=True
     ):
-        report = build_group_report(
-            number + 1,
-            group,
-            scored,
-            accounts,
-            account_labels(),
-            st.session_state["comments"],
-            source,
-        )
-        start_download(report, "group_{}.pdf".format(number + 1), "application/pdf")
+        download_group(number + 1, group, scored, accounts, source)
 
     st.subheader("Что произошло")
     st.markdown(_bullets(group.story))

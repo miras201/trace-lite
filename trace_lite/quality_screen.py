@@ -5,20 +5,18 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
+from trace_lite.downloads import check_file, download_comparison
 from trace_lite.loader import LoadError
 from trace_lite.page_facts import no_answers_facts, quality_facts, remember_page
 from trace_lite.quality import (
-    check,
+    CONTROL_FILE,
     compare,
-    comparison_book,
     known_file,
     read_answers,
 )
 from trace_lite.text import format_money, format_number, plural
-from trace_lite.ui import card_html, download_excel
+from trace_lite.ui import card_html
 
-# Правила под этот файл не настраивали, поэтому проверка честная.
-CONTROL_FILE = "control"
 LIMITS = {
     "control": (
         "Правила под эту контрольную не настраивали. Но операции в ней придумала "
@@ -83,11 +81,6 @@ FALSE_WHY = {
 }
 
 
-@st.cache_data(show_spinner="Сравниваю оценки с ответами")
-def _check(name):
-    return check(name)
-
-
 @st.cache_data(show_spinner=False)
 def _known_file(transactions):
     return known_file(transactions)
@@ -111,7 +104,7 @@ def show_quality(file_name, transactions, scored, is_demo):
         _show_file_check(file_name, scored)
     else:
         title = "Результат на {}.csv".format(loaded)
-        _show_result(title, _check(loaded), True, LIMITS[loaded])
+        _show_result(title, check_file(loaded), True, LIMITS[loaded])
         st.caption(LIMITS[loaded])
 
 
@@ -127,7 +120,7 @@ def _show_system_grade():
         "файла и изменятся, только если поменять правила."
     )
     title = "Результат контрольной"
-    _show_result(title, _check(CONTROL_FILE), True, LIMITS[CONTROL_FILE])
+    _show_result(title, check_file(CONTROL_FILE), True, LIMITS[CONTROL_FILE])
     st.caption(LIMITS[CONTROL_FILE])
 
 
@@ -197,7 +190,7 @@ def _show_result(title, quality, explained, limit):
         "нашли верно, пропустили, отметили зря или верно не тронули."
     )
     if st.button("Скачать таблицу с ответами", key="comparison"):
-        download_excel("comparison.xlsx", comparison_book, quality)
+        download_comparison(quality)
 
 
 RESULT_CARD = (
