@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from trace_lite import VERSION
+from trace_lite.chat_screen import show_chat
 from trace_lite.graph_screen import show_graph
 from trace_lite.groups import find_groups
 from trace_lite.groups_screen import show_groups
@@ -20,6 +21,13 @@ from trace_lite.navigation import (
     warm_up_charts,
 )
 from trace_lite.notes import note_button, show_notes_panel
+from trace_lite.page_facts import (
+    data_facts,
+    findings_facts,
+    remember_page,
+    risks_facts,
+    start_facts,
+)
 from trace_lite.quality_screen import show_quality
 from trace_lite.reviews import (
     ORDINARY,
@@ -55,6 +63,7 @@ def read_source():
 
 
 def show_data(result):
+    remember_page("Данные", data_facts, result)
     note_button("Данные")
     summary = summarize(result.transactions)
     left, middle, right = st.columns(3)
@@ -239,6 +248,7 @@ def show_risk_row(row, is_transfer, account_scores):
 @st.fragment
 def show_risks(scored, accounts, file_name):
     """Фрагмент: при листании обновляется только список, а не вся страница."""
+    remember_page("Риски", risks_facts, scored, accounts, scored.head(0), "ничего")
     note_button("Риски → весь экран")
     left, middle, checked, done, right = st.columns([1, 1, 1, 1, 1.2])
     left.metric("Операций 70+", int((scored["risk_score"] >= HIGH).sum()))
@@ -303,7 +313,12 @@ def show_risks(scored, accounts, file_name):
     page = choose_page("page {} {}".format(subject, " ".join(levels)), pages)
     start = (page - 1) * ROWS_PER_PAGE
     account_scores = dict(zip(accounts["account"], accounts["risk_score"]))
-    for row in table.iloc[start : start + ROWS_PER_PAGE].itertuples(index=False):
+    shown = table.iloc[start : start + ROWS_PER_PAGE]
+    position = "{}, уровни: {}, страница {} из {}".format(
+        subject.lower(), ", ".join(levels), page, pages
+    )
+    remember_page("Риски", risks_facts, scored, accounts, shown, position)
+    for row in shown.itertuples(index=False):
         show_risk_row(row, is_transfer, account_scores)
 
 
@@ -343,6 +358,8 @@ def choose_marked(table, is_transfer):
 def show_findings(transactions, findings):
     note_button("Находки")
     if not findings:
+        empty = pd.DataFrame()
+        remember_page("Находки", findings_facts, [], empty, "", len(transactions))
         st.info("Правила не нашли в файле подозрительных схем.")
         return
     marked = set()
@@ -379,6 +396,9 @@ def show_findings(transactions, findings):
         ],
         on="transaction_id",
     )
+    remember_page(
+        "Находки", findings_facts, findings, table, chosen, len(transactions)
+    )
     columns = ["transaction_id", "sender_account", "receiver_account", "amount"]
     if chosen == "Все правила":
         columns.append("rule")
@@ -406,6 +426,14 @@ def analyse(raw):
     accounts = score_accounts(result.transactions, findings)
     groups = find_groups(scored, findings)
     return result, findings, scored, accounts, groups
+
+
+@st.cache_data(show_spinner=False, max_entries=5)
+def chat_names(raw, _scored, _accounts):
+    """Номера, по которым чат узнаёт счета и операции в вопросе."""
+    scores = dict(zip(_accounts["account"], _accounts["risk_score"]))
+    pairs = zip(_scored["sender_account"], _scored["receiver_account"])
+    return scores, dict(zip(_scored["transaction_id"], pairs))
 
 
 def is_demo(raw):
@@ -445,11 +473,15 @@ def main():
     file_name, raw = read_source()
     if raw is None:
         st.info("Загрузите CSV-файл или включите демо-файл.")
+        remember_page("Начало", start_facts)
+        show_chat({}, {})
         return
     try:
         result, findings, scored, accounts, groups = analyse(raw)
     except LoadError as error:
         st.error(str(error))
+        remember_page("Начало", start_facts)
+        show_chat({}, {})
         return
     transactions = result.transactions
 
@@ -479,6 +511,7 @@ def main():
         show_data(result)
     if not is_graph:
         warm_up_charts()
+    show_chat(*chat_names(raw, scored, accounts))
 
 
 main()

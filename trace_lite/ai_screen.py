@@ -45,9 +45,9 @@ def show_explanation(account, transactions, findings, scored, accounts, groups):
         title.markdown("**Объяснение от ИИ** :orange-background[черновик]")
         if close.button("Скрыть", key="ai hide", type="tertiary", on_click=_close):
             st.rerun()
-        key = _find_key()
+        key = find_key()
         if not key:
-            _ask_for_key()
+            ask_for_key("explain")
         else:
             _show_answer(facts, key)
         with st.expander("Что отправляется в ИИ"):
@@ -66,9 +66,9 @@ def _show_answer(facts, key):
     try:
         answer = _explain(facts, attempt, key)
     except KeyProblem as problem:
-        st.session_state.pop("ai_key", None)
+        forget_key()
         st.error(str(problem))
-        _ask_for_key()
+        ask_for_key("explain")
         return
     except AiError as problem:
         st.warning(str(problem))
@@ -90,7 +90,7 @@ def _explain(facts, attempt, _key):
 
 
 def _answer_html(answer, names):
-    parts = ["<p>{}</p>".format(_real_names(" ".join(answer.summary), names))]
+    parts = ["<p>{}</p>".format(real_names(" ".join(answer.summary), names))]
     for title, texts in (
         ("На чём основано", answer.evidence),
         ("Возможно и честное объяснение", answer.innocent),
@@ -98,18 +98,20 @@ def _answer_html(answer, names):
     ):
         if texts:
             items = "".join(
-                "<li>{}</li>".format(_real_names(text, names)) for text in texts
+                "<li>{}</li>".format(real_names(text, names)) for text in texts
             )
             parts.append("<b>{}</b><ul>{}</ul>".format(title, items))
     return '<div style="line-height: 1.6;">{}</div>'.format("".join(parts))
 
 
-def _real_names(text, names):
+def real_names(text, names):
     """Возвращает номера на место меток. Чужой текст экранируется."""
-    text = escape(keep_numbers_whole(text))
-    return LABEL.sub(
-        lambda found: "<b>{}</b>".format(escape(names[find_label(found)])), text
-    )
+
+    def replace(found):
+        name = names.get(find_label(found))
+        return "<b>{}</b>".format(escape(name)) if name else found.group()
+
+    return LABEL.sub(replace, escape(keep_numbers_whole(text)))
 
 
 def _check_text(answer):
@@ -124,7 +126,7 @@ def _check_text(answer):
     return text
 
 
-def _find_key():
+def find_key():
     """Ключ из поля на экране, из переменной окружения или из secrets.toml."""
     key = st.session_state.get("ai_key") or os.environ.get(KEY_NAME)
     if key:
@@ -135,15 +137,19 @@ def _find_key():
         return None
 
 
-def _ask_for_key():
+def forget_key():
+    st.session_state.pop("ai_key", None)
+
+
+def ask_for_key(place):
+    """place: где стоит поле, чтобы у каждой формы был свой ключ виджета."""
     st.write(
         "Нужен бесплатный ключ Gemini. Создайте его на [aistudio.google.com/apikey]({}) "
         "и вставьте сюда. Без ключа всё остальное работает как обычно.".format(KEY_PAGE)
     )
-    with st.form("ai key", border=False):
-        field, action = st.columns([4, 1], vertical_alignment="bottom")
-        key = field.text_input("Ключ Gemini", type="password", autocomplete="off")
-        sent = action.form_submit_button("Объяснить", type="primary", width="stretch")
+    with st.form("ai key {}".format(place), border=False):
+        key = st.text_input("Ключ Gemini", type="password", autocomplete="off")
+        sent = st.form_submit_button("Готово", type="primary")
     st.caption("Ключ хранится только до закрытия страницы и никуда не записывается.")
     if sent and key.strip():
         st.session_state["ai_key"] = key.strip()

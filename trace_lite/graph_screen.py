@@ -15,6 +15,7 @@ from trace_lite.graph import (
 from trace_lite.graph_figure import draw_graph
 from trace_lite.links import find_links, keep_important, link_text
 from trace_lite.notes import note_button
+from trace_lite.page_facts import graph_facts, remember_page
 from trace_lite.report import build_report
 from trace_lite.reviews import (
     OUTCOMES,
@@ -89,6 +90,17 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
     else:
         st.info("Правила не нашли схем с этим счётом. Ниже его обычные связи.")
 
+    remember_page(
+        "Граф",
+        graph_facts,
+        account,
+        scheme,
+        transactions,
+        findings,
+        scored,
+        accounts,
+        groups,
+    )
     context_key = "context {} {}".format(account, number if scheme else "без схемы")
     _show_figure(transactions, scored, accounts, groups, account, scheme, context_key)
     transfers = _scheme_transfers(transactions, scheme) if scheme else []

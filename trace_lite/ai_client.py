@@ -78,7 +78,7 @@ class Answer:
 def explain(facts, key):
     """Ответ ИИ, в котором остались только проверенные предложения."""
     for _ in range(2):
-        data, model = _ask(facts.text, key)
+        data, model = ask_gemini(INSTRUCTION, SCHEMA, facts.text, key)
         answer = check_answer(data, facts, model)
         if answer is not None:
             return answer
@@ -88,13 +88,14 @@ def explain(facts, key):
     )
 
 
-def _ask(text, key):
+def ask_gemini(instruction, schema, text, key):
+    """Возвращает ответ в виде словаря и название модели."""
     problem = None
     for model in MODELS:
-        response = _send(model, text, key, exact=True)
+        response = _send(model, instruction, schema, text, key)
         if response.status_code == 400 and not _key_or_region(response):
             # Модель не знает часть настроек. Формат ответа описан и в самом задании.
-            response = _send(model, text, key, exact=False)
+            response = _send(model, instruction, None, text, key)
         if response.status_code == 200:
             return _read(response), model
         problem = _problem(response)
@@ -103,16 +104,16 @@ def _ask(text, key):
     raise problem
 
 
-def _send(model, text, key, exact):
+def _send(model, instruction, schema, text, key):
     body = {
-        "systemInstruction": {"parts": [{"text": INSTRUCTION}]},
+        "systemInstruction": {"parts": [{"text": instruction}]},
         "contents": [{"role": "user", "parts": [{"text": text}]}],
     }
-    if exact:
+    if schema is not None:
         body["generationConfig"] = {
             "thinkingConfig": {"thinkingLevel": "low"},
             "responseFormat": {
-                "text": {"mimeType": "application/json", "schema": SCHEMA}
+                "text": {"mimeType": "application/json", "schema": schema}
             },
         }
     try:
@@ -175,7 +176,7 @@ def check_answer(data, facts, model):
 
     Возвращает None, если после проверки объяснения не осталось.
     """
-    known = _numbers(LABEL.sub(" ", facts.text))
+    known = numbers_in(facts.text)
     hidden = 0
     fields = {}
     for name in ("summary", "evidence", "innocent", "checks"):
@@ -185,11 +186,10 @@ def check_answer(data, facts, model):
         for text in texts:
             if not isinstance(text, str) or not text.strip():
                 continue
-            sentences = SENTENCE_END.split(text.strip())
-            good = [item for item in sentences if _is_true(item, facts.names, known)]
-            hidden += len(sentences) - len(good)
+            good, bad = true_sentences(text, facts.names, known)
+            hidden += bad
             if good:
-                fields[name].append(" ".join(good))
+                fields[name].append(good)
     names_transfers = any(
         find_label(found) in facts.names and find_label(found).startswith("[T")
         for text in fields["summary"] + fields["evidence"]
@@ -200,16 +200,25 @@ def check_answer(data, facts, model):
     return Answer(**fields, hidden=hidden, model=model)
 
 
+def true_sentences(text, names, known):
+    """Проверенная часть текста и сколько предложений пришлось скрыть.
+
+    names: метки, которые есть в фактах, known: числа оттуда же.
+    """
+    sentences = SENTENCE_END.split(text.strip())
+    good = [item for item in sentences if _is_true(item, names, known)]
+    return " ".join(good), len(sentences) - len(good)
+
+
 def _is_true(sentence, names, known):
     if ACCUSATION.search(sentence):
         return False
     if any(find_label(found) not in names for found in LABEL.finditer(sentence)):
         return False
-    return all(
-        number in known or number <= SMALL
-        for number in _numbers(LABEL.sub(" ", sentence))
-    )
+    return all(number in known or number <= SMALL for number in numbers_in(sentence))
 
 
-def _numbers(text):
+def numbers_in(text):
+    """Все числа из текста, кроме номеров внутри меток."""
+    text = LABEL.sub(" ", text)
     return {int(re.sub(r"\D", "", item)) for item in NUMBER.findall(text)}
