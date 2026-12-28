@@ -5,6 +5,7 @@ import streamlit as st
 from trace_lite.graph import MAX_CIRCLE, build_network, place_group
 from trace_lite.graph_figure import draw_graph
 from trace_lite.notes import note_button
+from trace_lite.page_facts import group_facts, groups_facts, remember_page
 from trace_lite.reviews import account_labels, toggle_accounts
 from trace_lite.text import format_money, keep_numbers_whole, plural
 from trace_lite.zoom import zoom_buttons
@@ -40,6 +41,7 @@ def show_groups(transactions, groups, accounts):
         _show_group(transactions, groups[number], number, accounts)
         return
 
+    remember_page("Группы", groups_facts, groups)
     note_button("Группы → весь экран")
     st.write(
         "Группа: подозрительные схемы, в которых участвует один и тот же счёт. "
@@ -108,6 +110,7 @@ def _size_text(group):
 
 def _show_group(transactions, group, number, accounts):
     accounts = accounts.set_index("account")
+    remember_page("Группы", group_facts, group, number, accounts)
     st.header("Группа {}".format(number + 1))
     entered, size, action = st.columns([2, 3, 2], vertical_alignment="center")
     entered.metric("Вошло денег", format_money(group.amount))

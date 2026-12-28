@@ -7,6 +7,7 @@ import streamlit as st
 
 from trace_lite.loader import LoadError
 from trace_lite.notes import note_button
+from trace_lite.page_facts import no_answers_facts, quality_facts, remember_page
 from trace_lite.quality import (
     check,
     compare,
@@ -111,7 +112,8 @@ def show_quality(file_name, transactions, scored, is_demo):
     elif loaded is None:
         _show_file_check(file_name, scored)
     else:
-        _show_result("Результат на {}.csv".format(loaded), _check(loaded), explained=True)
+        title = "Результат на {}.csv".format(loaded)
+        _show_result(title, _check(loaded), True, LIMITS[loaded])
         st.caption(LIMITS[loaded])
 
 
@@ -126,7 +128,8 @@ def _show_system_grade():
         "Эти числа про систему, а не про загруженный файл. Они одинаковые для любого "
         "файла и изменятся, только если поменять правила."
     )
-    _show_result("Результат контрольной", _check(CONTROL_FILE), explained=True)
+    title = "Результат контрольной"
+    _show_result(title, _check(CONTROL_FILE), True, LIMITS[CONTROL_FILE])
     st.caption(LIMITS[CONTROL_FILE])
 
 
@@ -137,6 +140,7 @@ def _plain(file_name):
 
 def _show_file_check(file_name, scored):
     """Результат на загруженном файле. Без правильных ответов его не посчитать."""
+    remember_page("Качество", no_answers_facts)
     place = st.container()
     uploaded = st.file_uploader(
         "Правильные ответы: CSV с колонками transaction_id и is_fraud, "
@@ -157,11 +161,20 @@ def _show_file_check(file_name, scored):
     except LoadError as error:
         st.error(str(error))
         return
-    _show_result("Результат на {}".format(file_name), quality, explained=False)
+    _show_result("Результат на {}".format(file_name), quality, False, "")
 
 
-def _show_result(title, quality, explained):
+def _show_result(title, quality, explained, limit):
     """explained: файл наш, и причины ошибок в нём уже разобраны."""
+    remember_page(
+        "Качество",
+        quality_facts,
+        title,
+        quality,
+        MISSED_WHY if explained else {},
+        FALSE_WHY if explained else {},
+        limit,
+    )
     st.header(title)
     _show_numbers(quality)
     _show_mistakes(

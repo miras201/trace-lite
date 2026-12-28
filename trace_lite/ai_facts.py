@@ -72,12 +72,12 @@ class Facts:
     has_schemes: bool
 
 
-def collect_facts(account, transactions, findings, scored, accounts, groups):
-    """accounts: таблица оценок с индексом по номеру счёта."""
+def account_facts(account, transactions, findings, scored, accounts, groups):
+    """Всё посчитанное о счёте. accounts: оценки с индексом по номеру счёта."""
     row = accounts.loc[account]
     schemes = account_schemes(findings, transactions, account)[:MAX_SCHEMES]
     scores = dict(zip(scored["transaction_id"], scored["risk_score"]))
-    facts = {
+    return {
         "счёт": account,
         "оценка риска из 100": int(row["risk_score"]),
         "уровень риска": row["level"],
@@ -89,11 +89,16 @@ def collect_facts(account, transactions, findings, scored, accounts, groups):
             account, transactions, schemes, scores, accounts, groups
         ),
     }
+
+
+def collect_facts(account, transactions, findings, scored, accounts, groups):
+    """Те же факты для отправки: метки вместо номеров."""
+    facts = account_facts(account, transactions, findings, scored, accounts, groups)
     labels = Labels(accounts.index, transactions["transaction_id"])
     # Счёт, о котором спрашивают, всегда первый: [A1].
     labels.hide(account)
-    text = json.dumps(_hide(facts, labels), ensure_ascii=False, indent=2)
-    return Facts(text, labels.names(), bool(schemes))
+    text = json.dumps(hide_names(facts, labels), ensure_ascii=False, indent=2)
+    return Facts(text, labels.names(), bool(facts["схемы"]))
 
 
 def _scheme_facts(scheme, transactions, scores):
@@ -140,11 +145,14 @@ def _links_facts(account, transactions, schemes, scores, accounts, groups):
     ]
 
 
-def _hide(value, labels):
+def hide_names(value, labels):
+    """Заменяет номера метками во всех текстах внутри словарей и списков."""
     if isinstance(value, str):
         return labels.hide(value)
     if isinstance(value, dict):
-        return {labels.hide(key): _hide(item, labels) for key, item in value.items()}
+        return {
+            labels.hide(key): hide_names(item, labels) for key, item in value.items()
+        }
     if isinstance(value, list):
-        return [_hide(item, labels) for item in value]
+        return [hide_names(item, labels) for item in value]
     return value
