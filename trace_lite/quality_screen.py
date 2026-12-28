@@ -8,20 +8,26 @@ import streamlit as st
 from trace_lite.loader import LoadError
 from trace_lite.notes import note_button
 from trace_lite.quality import (
-    CHECK_FILES,
     check,
     compare,
     comparison_csv,
-    file_bytes,
     known_file,
     read_answers,
 )
 from trace_lite.text import format_money, format_number, plural
 from trace_lite.ui import card_html
 
-CAPTIONS = {
-    "hard_2": "Отложенный: правила под него не настраивали, это честная проверка",
-    "hard_1": "Учебный: по нему правила настраивали, поэтому результат выше",
+# Правила под этот файл не настраивали, поэтому проверка честная.
+CONTROL_FILE = "hard_2"
+LIMITS = {
+    "hard_2": (
+        "Правила под эту контрольную не настраивали. Но операции в ней придумала "
+        "команда, поэтому на настоящих данных результат может быть хуже."
+    ),
+    "hard_1": (
+        "По этому файлу правила настраивали, поэтому результат выше обычного. "
+        "Честная проверка на другом файле, hard_2.csv."
+    ),
 }
 # Каждая карточка раскрывает не больше стольких операций, остальные в CSV.
 MAX_OPERATIONS = 20
@@ -79,82 +85,70 @@ def _known_file(transactions):
 def show_quality(file_name, transactions, scored):
     note_button("Качество → весь экран")
     st.write(
-        "Экран показывает, насколько часто система права. Для этого её отметки "
-        "(риск 70 и выше) сравниваются с правильными ответами: какие операции на "
-        "самом деле из схем."
+        "Насколько часто система права? Мы устроили ей контрольную: взяли 1 000 "
+        "вымышленных операций, про которые заранее известно, какие из схем, а какие "
+        "честные. Система ответов не видела. Ниже её отметки (риск 70 и выше) "
+        "сравниваются с правильными ответами."
     )
     loaded = _known_file(transactions)
-    quality = None
-    if loaded is None:
-        quality = _own_answers(file_name, scored)
-    if quality is not None:
-        _show_result(file_name, quality, explained=False)
-        return
-    name = _choose_check_file(loaded)
-    _show_result("{}.csv".format(name), _check(name), explained=True)
-    st.download_button(
-        "Скачать операции {}.csv".format(name),
-        file_bytes(name),
-        "{}.csv".format(name),
-        "text/csv",
-        on_click="ignore",
-    )
-    st.write(
-        "Это 1 000 вымышленных операций, такой же файл, как для загрузки вверху "
-        "страницы. Результатов и ответов в нём нет. Загрузите его, чтобы увидеть "
-        "спрятанные схемы на экранах «Риски» и «Группы»."
-    )
-    st.caption(
-        "Схемы придумала команда, поэтому на настоящих данных результат может быть хуже."
-    )
-
-
-def _own_answers(file_name, scored):
-    """Ответы к загруженному файлу, если они есть у пользователя."""
-    with st.container(border=True):
-        st.write("**Загружен файл:** `{}`".format(file_name.replace("`", "'")))
-        st.write(
-            "Качество на нём посчитать нельзя: система не знает, какие операции "
-            "в нём на самом деле из схем. Если у вас есть ответы, загрузите их."
+    own, error = _own_quality(scored) if loaded is None else (None, "")
+    if own is not None:
+        _show_result("Результат на файле {}".format(file_name), own, explained=False)
+    elif loaded is None:
+        st.info(
+            "Это отдельная контрольная, а не загруженный файл. Проверить так сам "
+            "{} нельзя: правильных ответов к нему у нас нет.".format(_plain(file_name))
         )
-        uploaded = st.file_uploader(
-            "Ответы к этому файлу: CSV с колонками transaction_id и is_fraud "
-            "(1 из схемы, 0 честная)",
-            type="csv",
-            key="answers {}".format(st.session_state["file_id"]),
-        )
-        if uploaded is None:
-            return None
-        try:
-            return compare(scored, read_answers(uploaded.getvalue()))
-        except LoadError as error:
-            st.error(str(error))
-            return None
-
-
-def _choose_check_file(loaded):
-    if loaded is None:
-        st.subheader("Проверка на файлах с ответами")
-        st.write(
-            "Команда придумала два файла и спрятала в них схемы и честные операции, "
-            "которые на них похожи. Ответы к ним известны. **Эти числа не зависят от "
-            "файла, который загружен вверху страницы.**"
-        )
+        _show_result("Результат контрольной", _check(CONTROL_FILE), explained=True)
+        st.caption(LIMITS[CONTROL_FILE])
     else:
-        st.info("Загружен {}.csv. Ответы к нему известны, результат ниже.".format(loaded))
-    return st.radio(
-        "Проверочный файл",
-        CHECK_FILES,
-        index=CHECK_FILES.index(loaded) if loaded else 0,
-        format_func="{}.csv".format,
-        captions=[CAPTIONS[name] for name in CHECK_FILES],
-        key="check file {}".format(st.session_state["file_id"]),
-    )
+        _show_result("Результат на {}.csv".format(loaded), _check(loaded), explained=True)
+        st.caption(LIMITS[loaded])
+    if loaded is None:
+        _show_own_answers(file_name, error)
 
 
-def _show_result(file_name, quality, explained):
+def _plain(file_name):
+    """Чужое имя файла показываем как есть, без разметки."""
+    return "`{}`".format(file_name.replace("`", "'"))
+
+
+def _answers_key():
+    return "answers {}".format(st.session_state["file_id"])
+
+
+def _own_quality(scored):
+    """Качество на загруженном файле, если к нему дали ответы, и текст ошибки."""
+    uploaded = st.session_state.get(_answers_key())
+    if uploaded is None:
+        return None, ""
+    try:
+        return compare(scored, read_answers(uploaded.getvalue())), ""
+    except LoadError as error:
+        return None, str(error)
+
+
+def _show_own_answers(file_name, error):
+    """Нужно тем, у кого есть правильные ответы, например жюри."""
+    with st.expander(
+        "Для жюри: проверить систему на своих ответах",
+        expanded=st.session_state.get(_answers_key()) is not None,
+    ):
+        st.write(
+            "Если вы знаете, какие операции в {} на самом деле из схем, загрузите "
+            "список: CSV с колонками transaction_id и is_fraud, где 1 из схемы, "
+            "0 честная. Экран посчитает результат на этом файле.".format(
+                _plain(file_name)
+            )
+        )
+        st.file_uploader("Файл с ответами", type="csv", key=_answers_key())
+        if error:
+            st.error(error)
+
+
+def _show_result(title, quality, explained):
     """explained: файл наш, и причины ошибок в нём уже разобраны."""
-    st.header("Результат на {}".format(file_name))
+    st.header(title)
     _show_numbers(quality)
     _show_mistakes(
         "Пропустили",
@@ -172,18 +166,17 @@ def _show_result(file_name, quality, explained):
     )
     if len(quality.kinds(True)) > 1:
         _show_kinds(quality)
-    st.subheader("Скачать")
+    st.subheader("Все операции в Excel")
+    st.write(
+        "В таблице у каждой операции есть оценка системы, правильный ответ и что вышло: "
+        "нашли верно, пропустили, отметили зря или верно не тронули."
+    )
     st.download_button(
-        "Скачать сравнение с ответами",
+        "Скачать таблицу с ответами",
         comparison_csv(quality),
         "comparison.csv",
         "text/csv",
-        type="primary",
         on_click="ignore",
-    )
-    st.write(
-        "Таблица для Excel: по каждой операции видно оценку системы, правильный ответ "
-        "и что вышло: нашли верно, пропустили, отметили зря или верно не тронули."
     )
 
 

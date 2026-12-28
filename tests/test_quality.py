@@ -19,7 +19,7 @@ from trace_lite.quality import (
     known_file,
     read_answers,
 )
-from trace_lite.quality_screen import FALSE_WHY, MISSED_WHY
+from trace_lite.quality_screen import FALSE_WHY, LIMITS, MISSED_WHY
 
 
 def open_quality():
@@ -104,13 +104,13 @@ def test_version_is_always_visible():
     assert "Версия {}".format(VERSION) in [item.value for item in open_demo().caption]
 
 
-def test_screen_says_that_loaded_file_has_no_answers():
+def test_screen_shows_control_and_says_it_is_another_file():
     app = open_quality()
-    texts = " ".join(item.value for item in app.markdown)
-    assert "transactions.csv" in texts
-    assert "Качество на нём посчитать нельзя" in texts
-    assert "Эти числа не зависят" in texts
     assert rates(app) == ["93%", "84%"]
-    app.radio[0].set_value("hard_1").run()
-    assert rates(app) == ["100%", "93%"]
+    assert "transactions.csv" in app.info[0].value
+    assert "отдельная контрольная" in app.info[0].value
     assert not app.exception
+
+
+def test_every_check_file_has_limits():
+    assert set(LIMITS) == set(CHECK_FILES)
