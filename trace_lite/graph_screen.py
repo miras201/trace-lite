@@ -47,6 +47,7 @@ def open_clicked_account(chart_key):
         if point.get("customdata"):
             data = point["customdata"]
             st.session_state["account"] = data[0]
+            st.session_state["account_clicked"] = True
             return
 
 
@@ -86,15 +87,8 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
     else:
         st.info("Правила не нашли схем с этим счётом. Ниже его обычные связи.")
 
-    # Ключ свой у каждой схемы, поэтому каждая начинается с первого варианта.
-    options = list(CONTEXT) if scheme else list(CONTEXT)[1:]
-    context = st.radio(
-        "Что показать на графе",
-        options,
-        key="context {} {}".format(account, number if scheme else "без схемы"),
-        horizontal=True,
-    )
-    _show_figure(transactions, scored, accounts, groups, account, scheme, context)
+    context_key = "context {} {}".format(account, number if scheme else "без схемы")
+    _show_figure(transactions, scored, accounts, groups, account, scheme, context_key)
     transfers = _scheme_transfers(transactions, scheme) if scheme else []
     if scheme is not None:
         _show_path(transfers)
@@ -141,7 +135,18 @@ def _scheme_transfers(transactions, scheme):
     return list(chosen.itertuples(index=False))
 
 
-def _show_figure(transactions, scored, accounts, groups, account, scheme, context):
+@st.fragment
+def _show_figure(transactions, scored, accounts, groups, account, scheme, context_key):
+    """Фрагмент: размер и соседи меняются без перерисовки всей страницы."""
+    if st.session_state.pop("account_clicked", False):
+        st.rerun()
+    # Ключ свой у каждой схемы, поэтому каждая начинается с первого варианта.
+    context = st.radio(
+        "Что показать на графе",
+        list(CONTEXT) if scheme else list(CONTEXT)[1:],
+        key=context_key,
+        horizontal=True,
+    )
     steps = CONTEXT[context]
     network = build_network(transactions)
     transfers = _scheme_transfers(transactions, scheme) if scheme else []
