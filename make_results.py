@@ -14,6 +14,8 @@ ROOT = Path(__file__).parent
 
 
 def main():
+    # На английской Windows русский текст без этого не печатается в файл или в другую программу.
+    sys.stdout.reconfigure(encoding="utf-8")
     source = ROOT / "data" / "transactions.csv"
     if len(sys.argv) > 1:
         source = Path(sys.argv[1])

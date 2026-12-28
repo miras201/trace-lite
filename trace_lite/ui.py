@@ -140,6 +140,10 @@ STYLES = """
     content: "или перетащите CSV сюда";
     font-size: 0.875rem;
 }
+/* Сверху у Streamlit много пустого места, а карточки рисков уходят под экран. */
+[data-testid="stMainBlockContainer"] {
+    padding-top: 2.5rem;
+}
 .st-key-warm-up {
     display: none;
 }

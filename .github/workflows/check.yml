@@ -1,0 +1,49 @@
+# Проверяет проект на чистых Windows, macOS и Linux: установка и запуск как в README, потом тесты.
+name: Проверка
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.system }}, Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Установка
+        run: |
+          python -m venv .venv
+          if [ "$RUNNER_OS" = "Windows" ]; then folder=.venv/Scripts; else folder=.venv/bin; fi
+          echo "PYTHON=$folder/python" >> "$GITHUB_ENV"
+          $folder/python -m pip install --quiet -r requirements.txt
+
+      - name: Сайт запускается
+        run: |
+          $PYTHON -m streamlit run app.py --server.headless true &
+          curl --silent --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8501/_stcore/health
+
+      - name: results.csv получается таким же
+        run: |
+          $PYTHON make_results.py
+          git diff --exit-code -- results.csv
+
+      - name: Тесты
+        run: |
+          $PYTHON -m pip install --quiet -r requirements-dev.txt
+          $PYTHON -m pytest -q

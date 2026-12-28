@@ -48,7 +48,7 @@ def test_uploaded_file_stays_open_until_closed(kept_files):
 
 def test_forgotten_file_asks_to_load_again():
     app = refresh({"file": "нет такого"})
-    assert app.info[0].value.startswith("Загрузите CSV-файл")
+    assert any("**Загрузите файл.**" in item.value for item in app.markdown)
     assert not app.exception
 
 
