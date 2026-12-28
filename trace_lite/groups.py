@@ -15,7 +15,7 @@ import networkx as nx
 import pandas as pd
 
 from trace_lite.graph import scheme_roles
-from trace_lite.money import Money, trace_money
+from trace_lite.money import Money, Tracer
 from trace_lite.scoring import HIGH, weight_of
 from trace_lite.story import tell
 
@@ -62,9 +62,21 @@ def find_groups(scored, findings):
     by_id = {row.transaction_id: row for row in scored.itertuples(index=False)}
     schemes = [item for item in findings if risky_ids & set(item.reasons)]
 
+    # Заранее раскладываем находки по счетам, чтобы не перебирать их для каждой группы.
+    touching = defaultdict(set)
+    for number, scheme in enumerate(schemes):
+        paid = _accounts([by_id[name] for name in scheme.reasons])
+        for account in paid:
+            touching["paid", account].add(number)
+        for account in scheme.accounts:
+            touching["member", account].add(number)
+    tracer = Tracer(scored)
+    risky_rows = risky.reset_index(drop=True)
+    places = {name: place for place, name in enumerate(risky_rows["transaction_id"])}
+
     groups = []
     for core in _connected(schemes):
-        group = _build_group(core, schemes, risky, by_id, scored)
+        group = _build_group(core, schemes, touching, risky_rows, places, by_id, tracer)
         if len(group.accounts) >= MIN_ACCOUNTS:
             groups.append(group)
     return sorted(groups, key=lambda group: group.amount, reverse=True)
@@ -98,30 +110,37 @@ def _connected(schemes):
     ]
 
 
-def _build_group(core, schemes, risky, by_id, scored):
+def _build_group(core, schemes, touching, risky, places, by_id, tracer):
+    """touching: какие находки задевают счёт, places: место операции в risky."""
     core_ids = set()
     members = set()
     for scheme in core:
         core_ids |= set(scheme.reasons)
         members |= set(scheme.accounts)
-    rows = _rows(core_ids & set(risky["transaction_id"]), by_id)
+    rows = _rows(core_ids & places.keys(), by_id)
     core_ids = {row.transaction_id for row in rows}
     accounts = _accounts(rows)
 
-    weak = []
-    for scheme in schemes:
-        if core_ids & set(scheme.reasons) or scheme in core:
-            continue
-        # Общий счёт должен быть участником хотя бы одной из двух схем.
-        paid = _accounts(_rows(scheme.reasons, by_id))
-        if members & paid or accounts & set(scheme.accounts):
-            weak.append(scheme)
+    # Общий счёт должен быть участником хотя бы одной из двух схем.
+    near = set()
+    for account in members:
+        near |= touching["paid", account]
+    for account in accounts:
+        near |= touching["member", account]
+    own = {id(scheme) for scheme in core}
+    weak = [
+        schemes[number]
+        for number in sorted(near)
+        if id(schemes[number]) not in own and not core_ids & set(schemes[number].reasons)
+    ]
     told, story = _tell_all(core, core_ids, by_id)
     told_weak, weak_story = _tell_all(
         weak, {name for scheme in weak for name in scheme.reasons}, by_id
     )
     weak_ids = {name for scheme in told_weak for name in scheme.reasons}
-    transfers = risky[risky["transaction_id"].isin(core_ids | weak_ids)]
+    transfers = risky.iloc[
+        sorted(places[name] for name in (core_ids | weak_ids) & places.keys())
+    ]
     transfers = transfers.sort_values(["timestamp", "transaction_id"])
     shown = set(transfers["sender_account"]) | set(transfers["receiver_account"])
 
@@ -142,7 +161,7 @@ def _build_group(core, schemes, risky, by_id, scored):
         centre_reason=centre_reason,
         end=_end(rows),
         schemes=sorted(told, key=lambda item: _rows(item.reasons, by_id)[0].timestamp),
-        money=trace_money(scored, core_ids),
+        money=tracer.trace(core_ids),
     )
 
 

@@ -41,35 +41,48 @@ class Money:
         return large[:MAX_HOLDERS]
 
 
-def trace_money(transactions, scheme_ids):
-    """scheme_ids: номера операций схемы или всей группы."""
-    scheme_ids = set(scheme_ids)
-    scheme = transactions[transactions["transaction_id"].isin(scheme_ids)]
-    members = set(scheme["sender_account"]) | set(scheme["receiver_account"])
-    own = transactions[transactions["sender_account"].isin(members)]
-    own = own.sort_values(["timestamp", "transaction_id"])
+class Tracer:
+    """Один раз раскладывает переводы по отправителям, потом быстро считает группы."""
 
-    balance = defaultdict(float)
-    since = {}
-    entered = gone = 0
-    for row in own.itertuples(index=False):
-        moved = min(balance[row.sender_account], row.amount)
-        balance[row.sender_account] -= moved
-        if row.transaction_id in scheme_ids:
-            entered += row.amount - moved
-            balance[row.receiver_account] += row.amount
-            since[row.receiver_account] = row.timestamp
-        else:
-            gone += moved
-    holders = [
-        Holder(account, amount, since[account])
-        for account, amount in balance.items()
-        if amount > 0
-    ]
-    holders.sort(key=lambda holder: (-holder.amount, holder.account))
-    return Money(
-        entered, sum(balance.values()), gone, holders, transactions["timestamp"].max()
-    )
+    def __init__(self, transactions):
+        self.by_id = {row.transaction_id: row for row in transactions.itertuples(index=False)}
+        self.sent = defaultdict(list)
+        for row in self.by_id.values():
+            self.sent[row.sender_account].append(row)
+        self.file_end = transactions["timestamp"].max()
+
+    def trace(self, scheme_ids):
+        """scheme_ids: номера операций схемы или всей группы."""
+        scheme_ids = set(scheme_ids)
+        members = set()
+        for name in scheme_ids:
+            members |= {self.by_id[name].sender_account, self.by_id[name].receiver_account}
+        own = [row for member in members for row in self.sent.get(member, ())]
+        own.sort(key=lambda row: (row.timestamp, row.transaction_id))
+
+        balance = defaultdict(float)
+        since = {}
+        entered = gone = 0
+        for row in own:
+            moved = min(balance[row.sender_account], row.amount)
+            balance[row.sender_account] -= moved
+            if row.transaction_id in scheme_ids:
+                entered += row.amount - moved
+                balance[row.receiver_account] += row.amount
+                since[row.receiver_account] = row.timestamp
+            else:
+                gone += moved
+        holders = [
+            Holder(account, amount, since[account])
+            for account, amount in balance.items()
+            if amount > 0
+        ]
+        holders.sort(key=lambda holder: (-holder.amount, holder.account))
+        return Money(entered, sum(balance.values()), gone, holders, self.file_end)
+
+
+def trace_money(transactions, scheme_ids):
+    return Tracer(transactions).trace(scheme_ids)
 
 
 def money_text(money):

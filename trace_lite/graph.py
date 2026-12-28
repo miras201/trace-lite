@@ -19,6 +19,10 @@ ROW_HEIGHT = 150
 MAX_CIRCLE = 6
 STACK_HEIGHT = 95
 TIGHT_STACK_HEIGHT = 72
+# Сколько места нужно узлу большой группы вместе с подписью: по ширине и высоте.
+NODE_ROOM = (0.9, 150)
+SIDEWAYS = 0.5
+SPREAD_STEPS = 200
 
 
 def build_network(transactions):
@@ -162,10 +166,35 @@ def place_group(transfers, account):
     start = nx.circular_layout(sorted(links))
     places = nx.spring_layout(links, pos=start, k=1.8, iterations=400, seed=1)
     width = 0.55 * len(links) ** 0.5
-    return {
-        name: (float(x) * width * 1.5, float(y) * 115 * len(links) ** 0.5)
-        for name, (x, y) in places.items()
-    }
+    return _spread(
+        {
+            name: (float(x) * width * 1.5, float(y) * 115 * len(links) ** 0.5)
+            for name, (x, y) in places.items()
+        }
+    )
+
+
+def _spread(places):
+    """Раздвигает соседние узлы, чтобы между ними поместились номер счёта и сумма."""
+    names = sorted(places)
+    points = {name: list(places[name]) for name in names}
+    for _ in range(SPREAD_STEPS):
+        moved = False
+        for number, one in enumerate(names):
+            for other in names[number + 1 :]:
+                gaps = [points[other][axis] - points[one][axis] for axis in (0, 1)]
+                lack = [1 - abs(gap) / size for gap, size in zip(gaps, NODE_ROOM)]
+                if min(lack) <= 0.001:
+                    continue
+                # Чаще двигаем вбок: по ширине места на экране больше.
+                axis = 0 if lack[0] * SIDEWAYS < lack[1] else 1
+                step = lack[axis] * NODE_ROOM[axis] / 2 * (1 if gaps[axis] >= 0 else -1)
+                points[one][axis] -= step
+                points[other][axis] += step
+                moved = True
+        if not moved:
+            break
+    return {name: tuple(point) for name, point in points.items()}
 
 
 def place_neighbours(network, account, positions, near):

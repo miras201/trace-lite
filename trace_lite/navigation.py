@@ -82,8 +82,8 @@ SCROLL = """
 """
 
 
-def navigate(accounts, groups):
-    """Сверяет экран с адресом и возвращает, куда прокрутить страницу."""
+def navigate(accounts, groups, file_code):
+    """Сверяет экран с адресом. file_code: какой файл открыть после обновления."""
     old = st.session_state.get("address", {})
     current = {
         name: st.query_params[name]
@@ -94,8 +94,10 @@ def navigate(accounts, groups):
         # Адрес поменяли не мы: нажаты кнопки браузера или обновлена страница.
         _open_address(current, accounts, groups)
     new = _address()
-    if new != current:
-        st.query_params.from_dict(new)
+    is_new_file = st.session_state.get("address_file") != file_code
+    if new != current or is_new_file:
+        st.query_params.from_dict({"file": file_code, **new})
+        st.session_state["address_file"] = file_code
     if new != old:
         st.session_state["address"] = new
         st.session_state["visit"] = time.time_ns()

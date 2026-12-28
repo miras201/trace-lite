@@ -28,6 +28,69 @@ MAX_HEIGHT = 900
 SMALLEST_FIT = 0.6
 # Больше подписей на серых стрелках сливаются.
 MAX_LINK_LABELS = 10
+LABEL_SIZE = 13
+# Мельче этого текст на ноутбуке уже не прочитать.
+SMALLEST_TEXT = 11
+# Ширины рисунка сервер не знает. Для расстановки подписей берём обычный ноутбук.
+USUAL_WIDTH = 1150
+TALL_COLUMN = 6
+# Места подписи на стрелке: сначала середина, потом дальше от неё.
+SHARES = (0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72)
+
+
+class Canvas:
+    """Переводит места узлов в пиксели и помнит, что уже занято."""
+
+    def __init__(self, positions, account, scale):
+        height = max(_full_height(positions) * scale, MIN_HEIGHT)
+        if scale > 1:
+            height = min(height, max(MAX_HEIGHT, _full_height(positions)))
+        self.height = int(height)
+        self.scale = scale
+        self.x_range, self.y_range = _ranges(positions, account, scale, height)
+        self.taken = []
+
+    def pixels(self, point):
+        (left, right), (bottom, top) = self.x_range, self.y_range
+        return (
+            (point[0] - left) / (right - left) * USUAL_WIDTH,
+            (top - point[1]) / (top - bottom) * self.height,
+        )
+
+    def text_size(self, size=LABEL_SIZE):
+        return max(size * self.scale, min(size, SMALLEST_TEXT))
+
+    def box(self, point, text, size, down=0):
+        """Прямоугольник вокруг текста, down: на сколько пикселей он ниже точки."""
+        lines = text.replace("<b>", "").replace("</b>", "").split("<br>")
+        half_width = max(len(line) for line in lines) * size * 0.3 + 3
+        half_height = len(lines) * size * 0.65 + 2
+        x, y = self.pixels(point)
+        return x - half_width, y + down - half_height, x + half_width, y + down + half_height
+
+    def overlap(self, box):
+        """Сколько уже занятого места закроет прямоугольник."""
+        total = 0
+        for other in self.taken:
+            width = min(box[2], other[2]) - max(box[0], other[0])
+            height = min(box[3], other[3]) - max(box[1], other[1])
+            if width > 0 and height > 0:
+                total += width * height
+        return total
+
+    def best_share(self, start, end, text, size, shares=SHARES):
+        """Место на стрелке, где подпись закроет меньше всего."""
+
+        def cost(share):
+            return self.overlap(self.box(_between(start, end, share), text, size))
+
+        share = min(shares, key=cost)
+        self.taken.append(self.box(_between(start, end, share), text, size))
+        return share
+
+
+def _between(start, end, share):
+    return tuple(a + (b - a) * share for a, b in zip(start, end))
 
 
 def draw_graph(
@@ -49,6 +112,7 @@ def draw_graph(
     weak_ids и weak_accounts рисуются бледно: их связь с группой слабая.
     """
     figure = go.Figure()
+    canvas = Canvas(positions, account, scale)
     in_scheme = set() if account is None else {account}
     pairs = {}
     for row in scheme_transfers:
@@ -60,30 +124,34 @@ def draw_graph(
         for sender, receiver, edge in visible_links(network, positions, account, near)
         if (sender, receiver) not in pairs
     ]
-    _add_other_links(figure, positions, hints)
+    pairs = {pair: rows for pair, rows in pairs.items() if pair[0] != pair[1]}
+    _add_other_links(figure, positions, hints, scale)
     for (sender, receiver), transfers in pairs.items():
-        if sender != receiver:
-            weak = all(row.transaction_id in weak_ids for row in transfers)
-            color, width = (WEAK_LINE, 1.8) if weak else (SCHEME_LINE, 3)
-            _add_arrow(figure, positions, sender, receiver, color, width)
-            _add_label(
-                figure, positions, sender, receiver, transfers, in_scheme, show_time
-            )
-
+        weak = all(row.transaction_id in weak_ids for row in transfers)
+        color, width = (WEAK_LINE, 1.8) if weak else (SCHEME_LINE, 3)
+        _add_arrow(figure, positions, sender, receiver, color, width, scale)
+    # Номера счетов лежат поверх стрелок, а суммы встают туда, где свободно.
+    _add_names(figure, canvas, positions, account, in_scheme, roles)
+    for (sender, receiver), transfers in pairs.items():
+        _add_label(
+            figure, canvas, positions, sender, receiver, transfers, in_scheme, show_time
+        )
     if len(hints) <= MAX_LINK_LABELS:
-        _add_link_labels(figure, positions, hints)
+        _add_link_labels(figure, canvas, positions, hints)
     _add_edge_hints(figure, positions, hints)
     _add_nodes(
-        figure, network, positions, account, in_scheme, roles, accounts, weak_accounts
+        figure,
+        network,
+        positions,
+        account,
+        in_scheme,
+        accounts,
+        weak_accounts,
+        scale,
     )
 
-    _resize(figure, scale)
-    height = max(_full_height(positions) * scale, MIN_HEIGHT)
-    if scale > 1:
-        height = min(height, max(MAX_HEIGHT, _full_height(positions)))
-    x_range, y_range = _ranges(positions, account, scale, height)
     figure.update_layout(
-        height=int(height),
+        height=canvas.height,
         margin={"l": 10, "r": 10, "t": 10, "b": 10},
         plot_bgcolor="white",
         paper_bgcolor="white",
@@ -92,8 +160,8 @@ def draw_graph(
         clickmode="event+select",
         font={"color": TEXT, "size": 14},
         hoverlabel={"font": {"size": 14}},
-        xaxis={"visible": False, "range": x_range},
-        yaxis={"visible": False, "range": y_range},
+        xaxis={"visible": False, "range": canvas.x_range},
+        yaxis={"visible": False, "range": canvas.y_range},
     )
     return figure
 
@@ -117,35 +185,14 @@ def _ranges(positions, account, scale, height):
     x_centre, y_centre = (left + right) / 2, (bottom + top) / 2
     if scale > 1 and account in positions:
         x_centre, y_centre = positions[account]
-    x_half = (right - left) / scale / 2
+    # Уменьшаем только высоту: по ширине картинка всегда занимает весь экран.
+    x_half = (right - left) / max(scale, 1) / 2
     y_half = height / scale / 2
     return [x_centre - x_half, x_centre + x_half], [y_centre - y_half, y_centre + y_half]
 
 
-def _resize(figure, scale):
-    """Узлы, подписи и стрелки меняются вместе с рисунком."""
-    if scale == 1:
-        return
-    for trace in figure.data:
-        if trace.marker.size is not None:
-            size = trace.marker.size
-            many = isinstance(size, (list, tuple))
-            trace.marker.size = (
-                [item * scale for item in size] if many else size * scale
-            )
-        if trace.textfont.size is not None:
-            trace.textfont.size *= scale
-    for note in figure.layout.annotations:
-        if note.showarrow:
-            note.standoff *= scale
-            note.startstandoff *= scale
-            note.arrowwidth = max(1, note.arrowwidth * scale)
-        else:
-            note.font.size *= scale
-
-
 def _add_arrow(
-    figure, positions, sender, receiver, color, width, gap=NODE_SIZE / 2 + 2
+    figure, positions, sender, receiver, color, width, scale, gap=NODE_SIZE / 2 + 2
 ):
     start, end = positions[sender], positions[receiver]
     figure.add_annotation(
@@ -161,14 +208,14 @@ def _add_arrow(
         showarrow=True,
         arrowhead=2,
         arrowsize=1,
-        arrowwidth=width,
+        arrowwidth=max(1, width * scale),
         arrowcolor=color,
-        standoff=NODE_SIZE / 2 + 2,
-        startstandoff=gap,
+        standoff=(NODE_SIZE / 2 + 2) * scale,
+        startstandoff=gap * scale,
     )
 
 
-def _add_other_links(figure, positions, links):
+def _add_other_links(figure, positions, links, scale):
     """Серые связи. Линии лежат под узлами, поверх только короткие стрелки."""
     xs, ys = [], []
     for sender, receiver, _ in links:
@@ -179,7 +226,7 @@ def _add_other_links(figure, positions, links):
             sender: tuple(a + (b - a) * 0.8 for a, b in zip(start, end)),
             receiver: end,
         }
-        _add_arrow(figure, near_end, sender, receiver, OTHER_LINE, 1.2, 0)
+        _add_arrow(figure, near_end, sender, receiver, OTHER_LINE, 1.2, scale, 0)
     figure.add_trace(
         go.Scatter(
             x=xs,
@@ -191,8 +238,36 @@ def _add_other_links(figure, positions, links):
     )
 
 
+def _add_names(figure, canvas, positions, account, in_scheme, roles):
+    """Номер счёта и его роль под узлом."""
+    size = canvas.text_size()
+    for name, point in positions.items():
+        half = (NODE_SIZE if name in in_scheme else SMALL_NODE_SIZE) / 2 * canvas.scale
+        x, y = canvas.pixels(point)
+        canvas.taken.append((x - half, y - half, x + half, y + half))
+        text = "<b>{}</b>".format(escape(name)) if name == account else escape(name)
+        if roles.get(name):
+            text += "<br>" + roles[name]
+        down = half + (text.count("<br>") + 1) * size * 0.65 + 4
+        canvas.taken.append(canvas.box(point, text, size, down))
+        _add_text(figure, point, text, size, TEXT, down)
+
+
+def _add_text(figure, point, text, size, color, down=0):
+    figure.add_annotation(
+        x=point[0],
+        y=point[1],
+        yshift=-down,
+        text=text,
+        showarrow=False,
+        bgcolor="rgba(255, 255, 255, 0.85)",
+        borderpad=1,
+        font={"size": size, "color": color},
+    )
+
+
 def _add_label(
-    figure, positions, sender, receiver, transfers, in_scheme, show_time
+    figure, canvas, positions, sender, receiver, transfers, in_scheme, show_time
 ):
     start, end = positions[sender], positions[receiver]
     amount = format_money(sum(row.amount for row in transfers))
@@ -202,38 +277,32 @@ def _add_label(
         text = "{}<br>{}".format(amount, transfers[0].timestamp.strftime("%d.%m %H:%M"))
     else:
         text = "{}<br>переводов: {}".format(amount, len(transfers))
-    # Подпись ближе к тому столбцу, где счетов больше: там стрелки дальше
-    # друг от друга и подписи не сливаются.
+    size = canvas.text_size()
+    if len({positions[name][1] for name in in_scheme}) == 1:
+        # Цепочка в один ряд: подпись стоит выше узлов и в узком окне ничего не закроет.
+        up = NODE_SIZE / 2 * canvas.scale + (text.count("<br>") + 1) * size * 0.65
+        _add_text(figure, _between(start, end, 0.5), text, size, SCHEME_LINE, -up)
+        return
+    # В высоком столбце стрелки сходятся близко. Подпись ставим ближе к нему: там
+    # они ещё далеко друг от друга и суммы не сливаются.
     column = Counter(positions[name][0] for name in in_scheme)
-    share = 0.5
-    if column[start[0]] >= 3 and column[start[0]] > column[end[0]]:
-        share = 0.3
-    elif column[end[0]] >= 3 and column[start[0]] < column[end[0]]:
-        share = 0.7
-    figure.add_annotation(
-        x=start[0] + (end[0] - start[0]) * share,
-        y=start[1] + (end[1] - start[1]) * share,
-        text=text,
-        showarrow=False,
-        bgcolor="white",
-        borderpad=2,
-        font={"size": 13, "color": SCHEME_LINE},
-    )
+    shares = SHARES
+    if column[start[0]] > TALL_COLUMN and column[start[0]] > column[end[0]]:
+        shares = (0.3,)
+    elif column[end[0]] > TALL_COLUMN and column[start[0]] < column[end[0]]:
+        shares = (0.7,)
+    share = canvas.best_share(start, end, text, size, shares)
+    _add_text(figure, _between(start, end, share), text, size, SCHEME_LINE)
 
 
-def _add_link_labels(figure, positions, links):
+def _add_link_labels(figure, canvas, positions, links):
     """Суммы обычных переводов, когда их немного."""
+    size = canvas.text_size(12)
     for sender, receiver, edge in links:
         start, end = positions[sender], positions[receiver]
-        figure.add_annotation(
-            x=(start[0] + end[0]) / 2,
-            y=(start[1] + end[1]) / 2,
-            text=format_money(edge["amount"]),
-            showarrow=False,
-            bgcolor="white",
-            borderpad=1,
-            font={"size": 12, "color": "#64748B"},
-        )
+        text = format_money(edge["amount"])
+        share = canvas.best_share(start, end, text, size)
+        _add_text(figure, _between(start, end, share), text, size, "#64748B")
 
 
 def _add_edge_hints(figure, positions, hints):
@@ -261,25 +330,20 @@ def _add_edge_hints(figure, positions, hints):
 
 
 def _add_nodes(
-    figure, network, positions, account, in_scheme, roles, accounts, weak_accounts
+    figure, network, positions, account, in_scheme, accounts, weak_accounts, scale
 ):
     names = list(positions)
-    sizes, colors, borders, widths, symbols, scores, labels, hovers = (
-        [[] for _ in range(8)]
-    )
+    sizes, colors, borders, widths, symbols, scores, hovers = [[] for _ in range(7)]
     for name in names:
         row = accounts.loc[name]
         shop = looks_like_shop(network, name)
-        role = roles.get(name, "")
-        title = "<b>{}</b>".format(escape(name)) if name == account else escape(name)
-        sizes.append(NODE_SIZE if name in in_scheme else SMALL_NODE_SIZE)
+        sizes.append((NODE_SIZE if name in in_scheme else SMALL_NODE_SIZE) * scale)
         fill = WEAK_FILL if name in weak_accounts else LEVEL_FILL
         colors.append(fill[row["level"]])
         borders.append("#111827" if name == account else "white")
         widths.append(4 if name == account else 1)
         symbols.append("square" if shop else "circle")
         scores.append(str(row["risk_score"]))
-        labels.append("{}<br>{}".format(title, role) if role else title)
         hovers.append(
             "{}{}<br>риск {}, {}<br>получил {}<br>отправил {}".format(
                 escape(name),
@@ -292,19 +356,6 @@ def _add_nodes(
         )
     xs = [positions[name][0] for name in names]
     ys = [positions[name][1] for name in names]
-    # Подпись стоит под узлом, поэтому это отдельный слой с невидимой точкой.
-    figure.add_trace(
-        go.Scatter(
-            x=xs,
-            y=ys,
-            mode="markers+text",
-            marker={"size": NODE_SIZE, "opacity": 0},
-            text=labels,
-            textposition="bottom center",
-            textfont={"size": 13, "color": TEXT},
-            hoverinfo="skip",
-        )
-    )
     figure.add_trace(
         go.Scatter(
             x=xs,
@@ -320,7 +371,7 @@ def _add_nodes(
             text=scores,
             textposition="middle center",
             textfont={
-                "size": 14,
+                "size": max(14 * scale, 10),
                 "color": [TEXT if name in weak_accounts else "white" for name in names],
             },
             customdata=[[name] for name in names],

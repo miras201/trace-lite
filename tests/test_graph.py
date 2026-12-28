@@ -1,17 +1,20 @@
 import pytest
 
-from tests.test_rules import CHAIN, make
+from tests.test_rules import CHAIN, DEMO_FILE, make
 from trace_lite.graph import (
     MAX_NEIGHBOURS,
     account_schemes,
     build_network,
     looks_like_shop,
     neighbours,
+    place_group,
     place_neighbours,
     place_scheme,
     scheme_roles,
 )
-from trace_lite.graph_figure import draw_graph
+from trace_lite.graph_figure import Canvas, draw_graph, fit_scale
+from trace_lite.groups import find_groups
+from trace_lite.loader import load_transactions
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import SCENARIOS
 from trace_lite.scoring import score_file
@@ -81,3 +84,27 @@ def test_figure_is_drawn_for_every_account(steps):
         assert set(near) <= set(places)
         assert len(set(places.values())) == len(places)
         draw_graph(network, places, account, transfers, roles, accounts, near)
+
+
+def test_labels_of_large_group_do_not_cover_each_other():
+    transactions = load_transactions(DEMO_FILE.read_bytes()).transactions
+    findings = find_all(transactions)
+    scored, _ = score_file(transactions)
+    for group in find_groups(scored, findings):
+        transfers = list(group.transfers.itertuples(index=False))
+        places = place_group(transfers, group.centre)
+        canvas = Canvas(places, None, fit_scale(places))
+        names = [
+            canvas.box(point, "{}<br>участник круга".format(name), 11, 30)
+            for name, point in places.items()
+        ]
+        for number, box in enumerate(names):
+            canvas.taken = names[:number]
+            # Соседние строки могут соприкасаться, но номер закрыт не бывает.
+            assert canvas.overlap(box) < 300, group.accounts
+
+
+def test_amount_moves_to_free_place():
+    canvas = Canvas({"A": (0, 0), "B": (2, 300)}, None, 1)
+    canvas.taken = [canvas.box((1, 150), "100 000 ₸", 13)]
+    assert canvas.best_share((0, 0), (2, 300), "100 000 ₸", 13) != 0.5
