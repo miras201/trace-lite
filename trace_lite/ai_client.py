@@ -6,6 +6,8 @@
 
 import json
 import re
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 
 import requests
@@ -13,10 +15,11 @@ import requests
 from trace_lite.ai_facts import LABEL, find_label
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
-# Вторая модель проще. Она отвечает, если первая занята или лимит кончился.
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
-TIMEOUT = (10, 60)
-BUSY = {404, 429, 500, 503, 504}
+# Первая модель проще, но быстрее. Вторая помогает, если первая молчит или занята.
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+HEAD_START = 6
+DEADLINE = 20
+TIMEOUT = (5, 20)
 
 INSTRUCTION = """
 Ты помогаешь банковскому аналитику понять, почему счёт получил такую оценку риска.
@@ -89,19 +92,49 @@ def explain(facts, key):
 
 
 def ask_gemini(instruction, schema, text, key):
-    """Возвращает ответ в виде словаря и название модели."""
-    problem = None
-    for model in MODELS:
-        response = _send(model, instruction, schema, text, key)
-        if response.status_code == 400 and not _key_or_region(response):
-            # Модель не знает часть настроек. Формат ответа описан и в самом задании.
-            response = _send(model, instruction, None, text, key)
-        if response.status_code == 200:
-            return _read(response), model
-        problem = _problem(response)
-        if response.status_code not in BUSY:
-            break
-    raise problem
+    """Возвращает ответ в виде словаря и название модели.
+
+    Модели на бесплатном тарифе иногда зависают. Если первая молчит дольше
+    HEAD_START секунд, спрашиваем и вторую и берём того, кто ответит раньше.
+    """
+    pool = ThreadPoolExecutor(len(MODELS))
+    try:
+        return _first_answer(pool, (instruction, schema, text, key))
+    finally:
+        # Опоздавший ответ больше не нужен, ждать его не будем.
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _first_answer(pool, question):
+    waiting, problem = set(), None
+    deadline = time.monotonic() + DEADLINE
+    for number, model in enumerate(MODELS):
+        waiting.add(pool.submit(_ask_model, model, *question))
+        is_last = number == len(MODELS) - 1
+        until = deadline if is_last else time.monotonic() + HEAD_START
+        while waiting:
+            left = max(until - time.monotonic(), 0)
+            done, waiting = wait(waiting, left, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for future in done:
+                try:
+                    return future.result()
+                except KeyProblem:
+                    raise
+                except AiError as error:
+                    problem = error
+    raise problem or AiError("Gemini долго не отвечает. Попробуйте ещё раз.")
+
+
+def _ask_model(model, instruction, schema, text, key):
+    response = _send(model, instruction, schema, text, key)
+    if response.status_code == 400 and not _key_or_region(response):
+        # Модель не знает часть настроек. Формат ответа описан и в самом задании.
+        response = _send(model, instruction, None, text, key)
+    if response.status_code != 200:
+        raise _problem(response)
+    return _read(response), model
 
 
 def _send(model, instruction, schema, text, key):

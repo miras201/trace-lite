@@ -137,10 +137,11 @@ def risks_facts(scored, accounts, shown, position):
     return {
         "операций с риском 70 и выше": int((scored["risk_score"] >= HIGH).sum()),
         "счетов с риском 70 и выше": int((accounts["risk_score"] >= HIGH).sum()),
-        "операций со средним риском": _middle(scored),
-        "счетов со средним риском": _middle(accounts),
+        "сколько операций со средним риском": _middle(scored),
+        "сколько счетов со средним риском": _middle(accounts),
         "отмечено операций": len(st.session_state["marked_transfers"]),
         "счета с отметкой или итогом": labels,
+        "операции со средним риском": _middle_rows(scored),
         "что выбрано": position,
         "карточки на экране, сверху самые рискованные": cards,
     }
@@ -148,6 +149,21 @@ def risks_facts(scored, accounts, shown, position):
 
 def _middle(table):
     return int(table["risk_score"].between(MEDIUM, HIGH - 1).sum())
+
+
+def _middle_rows(scored):
+    rows = scored[scored["risk_score"].between(MEDIUM, HIGH - 1)].head(MAX_LARGEST)
+    return [
+        {
+            "операция": row.transaction_id,
+            "риск": int(row.risk_score),
+            "от": row.sender_account,
+            "кому": row.receiver_account,
+            "сумма": format_money(row.amount),
+            "причина": row.reasons.split("\n")[0],
+        }
+        for row in rows.itertuples(index=False)
+    ]
 
 
 def groups_facts(groups):

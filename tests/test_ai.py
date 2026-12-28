@@ -5,6 +5,8 @@
 
 import json
 import re
+import threading
+import time
 
 import pytest
 import requests
@@ -131,6 +133,42 @@ def test_spare_model_answers_when_first_is_busy(monkeypatch, facts):
     assert explain(facts("ACC0200"), "key").model == ai_client.MODELS[1]
 
 
+def test_spare_model_is_asked_when_first_is_silent(monkeypatch, facts):
+    monkeypatch.setattr(ai_client, "HEAD_START", 0.05)
+    silence = threading.Event()
+
+    def post(url, **_):
+        if ai_client.MODELS[0] in url:
+            silence.wait(10)
+            raise requests.Timeout
+        return Response(answer=GOOD)
+
+    monkeypatch.setattr(requests, "post", post)
+    started = time.monotonic()
+    try:
+        assert explain(facts("ACC0200"), "key").model == ai_client.MODELS[1]
+        assert time.monotonic() - started < 2
+    finally:
+        silence.set()
+
+
+def test_silence_ends_with_message(monkeypatch, facts):
+    monkeypatch.setattr(ai_client, "HEAD_START", 0.05)
+    monkeypatch.setattr(ai_client, "DEADLINE", 0.2)
+    silence = threading.Event()
+
+    def post(url, **_):
+        silence.wait(10)
+        raise requests.Timeout
+
+    monkeypatch.setattr(requests, "post", post)
+    try:
+        with pytest.raises(AiError, match="долго"):
+            explain(facts("ACC0200"), "key")
+    finally:
+        silence.set()
+
+
 def test_settings_are_dropped_if_model_does_not_know_them(monkeypatch, facts):
     sent = gemini(monkeypatch, Response(400, message="Unknown name"), Response(answer=GOOD))
     explain(facts("ACC0200"), "key")
@@ -158,7 +196,7 @@ def test_lying_answer_is_asked_again_and_then_refused(monkeypatch, facts):
     ],
 )
 def test_errors_are_explained(monkeypatch, facts, response, error, words):
-    gemini(monkeypatch, response)
+    gemini(monkeypatch, response, response)
     with pytest.raises(error, match=words) as caught:
         explain(facts("ACC0200"), "secret")
     assert "secret" not in str(caught.value)

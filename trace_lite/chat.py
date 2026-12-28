@@ -9,9 +9,10 @@
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 
-from trace_lite.ai_client import ask_gemini, numbers_in, true_sentences
+from trace_lite.ai_client import AiError, ask_gemini, numbers_in, true_sentences
 from trace_lite.ai_facts import LABEL, find_label, hide_names
 from trace_lite.rules import RULE_NAMES
 
@@ -26,11 +27,11 @@ NO_DATA = (
 HELLO = (
     "Здравствуйте! Спросите о том, что видно на этой странице, или где что находится."
 )
-NOT_CHECKED = (
-    "Не получилось ответить точно по данным этой страницы. Попробуйте спросить иначе."
-)
+NOT_CHECKED = "Ответ ИИ не сошёлся с данными."
+PATIENCE = 8
 MAX_QUESTION = 300
 MAX_HISTORY = 2
+MAX_SENTENCES = 4
 
 
 @dataclass
@@ -173,9 +174,11 @@ TOPIC = re.compile(
     r"здесь|тут\b|эт[аиоу]т?\b|этой|этом|почему|объясн|поясн|уме(?:ешь|ет)|работа)|₸",
     re.IGNORECASE,
 )
-# «А подробнее?» это продолжение разговора, его поймёт только ИИ.
-SHORT = 3
-GREETING = re.compile(r"(?:привет\w*|здравствуй\w*|добрый \w+|салам|сәлем|спасибо)\W*", re.IGNORECASE)
+# «Какие?» и «А кто второй?» это продолжение разговора, их поймёт только ИИ.
+CONTINUES = re.compile(r"(?:[аи]\s.+|\S+(?:\s+\S+)?)", re.IGNORECASE)
+GREETING = re.compile(
+    r"(?:привет\w*|здравствуй\w*|добрый \w+|салам|сәлем|спасибо)\W*", re.IGNORECASE
+)
 # Русские буквы, которые выглядят как латинские: АСС0200 набрали другой раскладкой.
 LOOKALIKE = str.maketrans("авекмнорстух", "abekmhopctyx")
 NUMBER_LIKE = re.compile(r"([a-z]{1,8})[-_]?\d{3,}")
@@ -189,6 +192,7 @@ class Reply:
     account: str = ""  # чей граф открыть
     hidden: int = 0
     model: str = ""  # пусто, если ИИ не спрашивали
+    note: str = ""  # подпись под ответом
 
 
 def is_off_topic(question, is_first):
@@ -196,7 +200,7 @@ def is_off_topic(question, is_first):
     if re.search(r"[әіңғүұқөһ]", question.lower()):
         # Казахский вопрос разберёт ИИ.
         return False
-    if not is_first and len(question.split()) <= SHORT:
+    if not is_first and CONTINUES.fullmatch(question.strip()):
         return False
     return not TOPIC.search(question)
 
@@ -285,15 +289,17 @@ def ask(message, page, names, key):
     """names: метка -> номер. Возвращает проверенный ответ."""
     # Метка верна, только если она была в этом сообщении.
     names = {label: name for label, name in names.items() if label in message}
-    hidden = 0
-    for _ in range(2):
+    started, attempt = time.monotonic(), False
+    while True:
         data, model = ask_gemini(INSTRUCTION, SCHEMA, message, key)
         reply = _read_reply(data, message, page, names)
         if reply is not None:
             reply.model = model
             return reply
-        hidden += 1
-    return Reply(NOT_CHECKED, hidden=hidden, model=model)
+        # Переспрашиваем один раз и только если человек ещё не устал ждать.
+        if attempt or time.monotonic() - started > PATIENCE:
+            raise AiError(NOT_CHECKED)
+        attempt = True
 
 
 def _read_reply(data, message, page, names):
