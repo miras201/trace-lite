@@ -102,6 +102,9 @@ def navigate(accounts, groups, file_code):
         st.session_state["address"] = new
         st.session_state["visit"] = time.time_ns()
         st.session_state["scroll"] = RETURN if current != old else _direction(old, new)
+        if st.session_state.pop("to_start", False):
+            # Открыли кнопкой «Посмотреть операции»: первая карточка сразу на виду.
+            st.session_state["scroll"] = START
 
 
 def _open_address(address, accounts, groups):

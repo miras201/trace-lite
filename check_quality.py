@@ -1,9 +1,13 @@
 """Печатает качество правил на проверочных файлах. То же есть на экране «Качество»."""
 
+import sys
+
 from trace_lite.quality import CHECK_FILES, check
 
 
 def main():
+    # Как в make_results.py: чтобы русский текст печатался на любой Windows.
+    sys.stdout.reconfigure(encoding="utf-8")
     for name in CHECK_FILES:
         quality = check(name)
         print("\n{}: найдено {:.0%} операций из схем".format(name, quality.recall))

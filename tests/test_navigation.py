@@ -42,6 +42,16 @@ def test_every_step_changes_address():
     assert app.session_state["scroll"] == RETURN
 
 
+def test_button_under_numbers_leads_to_risks():
+    app = open_demo()
+    click(app, "Посмотреть 102 рискованные операции →")
+    assert address(app) == {"screen": "risks"}
+    assert app.session_state["scroll"] == START
+    go(app, "Группы")
+    assert app.session_state["scroll"] == KEEP
+    assert not app.exception
+
+
 def test_browser_buttons_open_previous_and_next_screen():
     app = go(open_demo(), "Группы")
     click(app, "Открыть")

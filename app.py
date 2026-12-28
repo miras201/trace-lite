@@ -41,13 +41,19 @@ from trace_lite.reviews import (
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
-from trace_lite.text import format_money, format_number
+from trace_lite.text import format_money, format_number, plural
 from trace_lite.ui import apply_styles, card_html, risk_bar_html
 
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
 LEVELS = ["высокий", "средний", "низкий"]
+
+STEPS = """
+1. **Загрузите файл.** Подойдёт CSV с переводами. Если своего нет, включите «Показать демо-файл».
+2. **Посмотрите риски.** У каждой операции есть оценка от 0 до 100 и причины обычными словами.
+3. **Откройте граф.** Он покажет, откуда пришли деньги и куда ушли дальше.
+"""
 
 
 def show_data(result, scored):
@@ -57,15 +63,16 @@ def show_data(result, scored):
     left.metric("Транзакций", format_number(summary["transactions"]))
     middle.metric("Счетов", format_number(summary["accounts"]))
     right.metric("Общая сумма, ₸", format_number(summary["total_amount"]))
+    st.html(risk_bar_html(scored["level"].value_counts()))
+    risky = int((scored["risk_score"] >= HIGH).sum())
+    st.button(next_step(risky), key="to risks", type="primary", on_click=open_risks)
+
     st.write(
         "Период: с {} по {}".format(
             summary["first"].strftime("%d.%m.%Y"),
             summary["last"].strftime("%d.%m.%Y"),
         )
     )
-
-    st.html(risk_bar_html(scored["level"].value_counts()))
-
     if len(result.problems) > 0:
         st.warning("Пропущено строк с ошибками: {}".format(len(result.problems)))
         st.dataframe(
@@ -92,6 +99,21 @@ def show_data(result, scored):
             ),
         },
     )
+
+
+def next_step(risky):
+    """Что делать после загрузки файла. risky: сколько операций с высоким риском."""
+    if risky == 0:
+        return "Посмотреть оценки операций →"
+    words = plural(
+        risky, "рискованную операцию", "рискованные операции", "рискованных операций"
+    )
+    return "Посмотреть {} {} →".format(format_number(risky), words)
+
+
+def open_risks():
+    st.session_state["screen"] = "Риски"
+    st.session_state["to_start"] = True
 
 
 def reason_column(title, reasons):
@@ -133,7 +155,7 @@ def choose_page(page_key, pages):
     page = min(max(st.session_state.setdefault(page_key, 1), 1), pages)
     if pages == 1:
         return page
-    back, label, forward, _ = st.columns([1, 2.6, 1, 9.4], vertical_alignment="center")
+    back, label, forward, _ = st.columns([1, 2.6, 1, 2], vertical_alignment="center")
     back.button(
         ":material/chevron_left:",
         key="back",
@@ -267,7 +289,8 @@ def show_risks(scored, accounts, groups, findings, file_name):
         "владелец счёта с высоким риском сам может быть жертвой."
     )
 
-    subject = st.radio(
+    what, which = st.columns(2)
+    subject = what.radio(
         "Что показать",
         ["Операции", "Счета"],
         captions=[
@@ -277,7 +300,7 @@ def show_risks(scored, accounts, groups, findings, file_name):
         horizontal=True,
         key="subject",
     )
-    levels = st.multiselect(
+    levels = which.multiselect(
         "Уровень риска",
         LEVELS,
         key="levels",
@@ -289,7 +312,9 @@ def show_risks(scored, accounts, groups, findings, file_name):
     is_transfer = subject == "Операции"
     table = scored if is_transfer else accounts
     table = table[table["level"].isin(levels)]
-    marked = choose_marked(scored if is_transfer else accounts, is_transfer)
+    turning, only = st.columns(2, vertical_alignment="center")
+    with only:
+        marked = choose_marked(scored if is_transfer else accounts, is_transfer)
     if marked is not None:
         table = marked
     if table.empty:
@@ -298,7 +323,8 @@ def show_risks(scored, accounts, groups, findings, file_name):
 
     pages = ceil(len(table) / ROWS_PER_PAGE)
     # Ключ зависит от фильтра: новый выбор снова начинается с первой страницы.
-    page = choose_page("page {} {}".format(subject, " ".join(levels)), pages)
+    with turning:
+        page = choose_page("page {} {}".format(subject, " ".join(levels)), pages)
     start = (page - 1) * ROWS_PER_PAGE
     account_scores = dict(zip(accounts["account"], accounts["risk_score"]))
     shown = table.iloc[start : start + ROWS_PER_PAGE]
@@ -449,12 +475,14 @@ def main():
     st.set_page_config(page_title="TRACE Lite", layout="wide")
     apply_styles()
     st.title("TRACE Lite")
-    st.write("Помощник аналитика: подсказывает, что проверить. Решение принимает человек.")
-    st.caption("Версия {}".format(VERSION))
+    st.write(
+        "Помощник аналитика: подсказывает, что проверить. Решение принимает человек. "
+        ":gray[Версия {}]".format(VERSION)
+    )
 
     file_name, raw, code = read_source()
     if raw is None:
-        st.info("Загрузите CSV-файл или включите демо-файл.")
+        st.markdown(STEPS)
         remember_page("Начало", start_facts)
         show_chat({}, {})
         return
