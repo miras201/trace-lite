@@ -15,11 +15,12 @@ import requests
 from trace_lite.ai_facts import LABEL, find_label
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
-# Первая модель проще, но быстрее. Вторая помогает, если первая молчит или занята.
-MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
-HEAD_START = 6
-DEADLINE = 20
-TIMEOUT = (5, 20)
+# Кого и в каком порядке спрашиваем. Быстрая модель обычно отвечает за 4 секунды,
+# а если зависла, повторный запрос часто проходит сразу. Вторая модель медленнее.
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+HEAD_START = 5
+DEADLINE = 15
+TIMEOUT = (5, 15)
 
 INSTRUCTION = """
 Ты помогаешь банковскому аналитику понять, почему счёт получил такую оценку риска.
@@ -94,8 +95,8 @@ def explain(facts, key):
 def ask_gemini(instruction, schema, text, key):
     """Возвращает ответ в виде словаря и название модели.
 
-    Модели на бесплатном тарифе иногда зависают. Если первая молчит дольше
-    HEAD_START секунд, спрашиваем и вторую и берём того, кто ответит раньше.
+    На бесплатном тарифе запросы иногда зависают. Если ответа нет HEAD_START
+    секунд, отправляем следующий запрос и берём тот ответ, что придёт раньше.
     """
     pool = ThreadPoolExecutor(len(MODELS))
     try:

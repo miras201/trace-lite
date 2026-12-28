@@ -174,6 +174,12 @@ TOPIC = re.compile(
     r"здесь|тут\b|эт[аиоу]т?\b|этой|этом|почему|объясн|поясн|уме(?:ешь|ет)|работа)|₸",
     re.IGNORECASE,
 )
+# О владельце счёта в файле ничего нет, спрашивать ИИ незачем.
+PERSONAL = re.compile(
+    r"\b(?:зовут|фамили\w*|фио|иин|паспорт\w*|прописк\w*|им(?:я|ени)\s+(?:владел|клиент|"
+    r"хозяин|получател|отправител)\w*|номер\w* телефона|домашн\w+ адрес\w*)",
+    re.IGNORECASE,
+)
 # «Какие?» и «А кто второй?» это продолжение разговора, их поймёт только ИИ.
 CONTINUES = re.compile(r"(?:[аи]\s.+|\S+(?:\s+\S+)?)", re.IGNORECASE)
 GREETING = re.compile(
@@ -212,6 +218,8 @@ def quick_reply(question, page, facts, scores, transfers, is_first=True):
     """
     if GREETING.fullmatch(question.strip()):
         return Reply(HELLO)
+    if PERSONAL.search(question):
+        return Reply(NO_DATA)
     _, named, unknown = find_names(question, scores, transfers)
     if unknown and not named:
         return Reply("Такого номера в файле нет: {}.".format(", ".join(unknown)))
