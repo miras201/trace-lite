@@ -1,10 +1,10 @@
 """Печатает качество правил на проверочных файлах. То же есть на экране «Качество»."""
 
-from trace_lite.quality import check
+from trace_lite.quality import CHECK_FILES, check
 
 
 def main():
-    for name in ("hard_1", "hard_2"):
+    for name in CHECK_FILES:
         quality = check(name)
         print("\n{}: найдено {:.0%} операций из схем".format(name, quality.recall))
         print("Среди отмеченных действительно из схем {:.0%}".format(quality.precision))

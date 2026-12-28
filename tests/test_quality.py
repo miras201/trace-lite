@@ -104,11 +104,14 @@ def test_version_is_always_visible():
     assert "Версия {}".format(VERSION) in [item.value for item in open_demo().caption]
 
 
-def test_screen_shows_control_and_says_it_is_another_file():
+def test_system_grade_does_not_pretend_to_be_about_file():
     app = open_quality()
+    assert app.radio[0].value == "Оценка самой системы"
     assert rates(app) == ["93%", "84%"]
-    assert "transactions.csv" in app.info[0].value
-    assert "отдельная контрольная" in app.info[0].value
+    assert "а не про загруженный файл" in app.info[0].value
+    app.radio[0].set_value("Проверка файла transactions.csv").run()
+    assert rates(app) == []
+    assert "Без них чисел здесь нет" in " ".join(item.value for item in app.markdown)
     assert not app.exception
 
 
