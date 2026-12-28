@@ -449,7 +449,7 @@ def main():
         back = "← Назад к группе" if screen == "Группы" else "← Назад к рискам"
         screen = "Граф"
         st.button(back, on_click=close_graph)
-        show_graph(transactions, findings, scored, accounts, file_name)
+        show_graph(transactions, findings, scored, accounts, groups, file_name)
     elif screen == "Риски":
         show_risks(scored, accounts, file_name)
     elif screen == "Группы":

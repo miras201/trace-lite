@@ -95,7 +95,7 @@ def scheme_roles(finding):
     return roles
 
 
-def neighbours(network, account, steps, scores):
+def neighbours(network, account, steps, scores, limit=MAX_NEIGHBOURS):
     """Соседи на 1-2 шага: сначала рискованные, потом с крупными суммами.
 
     Через счета, похожие на магазин, дальше не идём: у них десятки случайных
@@ -120,7 +120,7 @@ def neighbours(network, account, steps, scores):
         return (-distance[other], scores[other], _turnover(network, other), other)
 
     ordered = sorted(distance, key=importance, reverse=True)
-    shown = {other: distance[other] for other in ordered[:MAX_NEIGHBOURS]}
+    shown = {other: distance[other] for other in ordered[:limit]}
     return shown, len(ordered) - len(shown)
 
 
