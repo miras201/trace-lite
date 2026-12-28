@@ -129,8 +129,9 @@ def test_only_facts_and_key_header_are_sent(monkeypatch, facts):
 
 
 def test_spare_model_answers_when_first_is_busy(monkeypatch, facts):
-    gemini(monkeypatch, Response(503), Response(answer=GOOD))
-    assert explain(facts("ACC0200"), "key").model == ai_client.MODELS[1]
+    busy = Response(503)
+    gemini(monkeypatch, busy, busy, Response(answer=GOOD))
+    assert explain(facts("ACC0200"), "key").model == ai_client.MODELS[-1]
 
 
 def test_spare_model_is_asked_when_first_is_silent(monkeypatch, facts):
@@ -146,7 +147,7 @@ def test_spare_model_is_asked_when_first_is_silent(monkeypatch, facts):
     monkeypatch.setattr(requests, "post", post)
     started = time.monotonic()
     try:
-        assert explain(facts("ACC0200"), "key").model == ai_client.MODELS[1]
+        assert explain(facts("ACC0200"), "key").model == ai_client.MODELS[-1]
         assert time.monotonic() - started < 2
     finally:
         silence.set()
@@ -196,14 +197,14 @@ def test_lying_answer_is_asked_again_and_then_refused(monkeypatch, facts):
     ],
 )
 def test_errors_are_explained(monkeypatch, facts, response, error, words):
-    gemini(monkeypatch, response, response)
+    gemini(monkeypatch, *[response] * len(ai_client.MODELS))
     with pytest.raises(error, match=words) as caught:
         explain(facts("ACC0200"), "secret")
     assert "secret" not in str(caught.value)
 
 
 def test_limit_is_reported_after_both_models(monkeypatch, facts):
-    gemini(monkeypatch, Response(429), Response(429))
+    gemini(monkeypatch, *[Response(429)] * len(ai_client.MODELS))
     with pytest.raises(AiError, match="лимит"):
         explain(facts("ACC0200"), "key")
 

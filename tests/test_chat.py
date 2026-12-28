@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 from tests.test_ai import Response, gemini
 from tests.test_app import APP, click, open_demo
-from trace_lite.ai_client import AiError
+from trace_lite.ai_client import MODELS, AiError
 from trace_lite.ai_facts import Labels
 from trace_lite.chat import (
     HELLO,
@@ -86,6 +86,13 @@ def test_account_from_other_page_opens_its_graph():
     assert quick("Что с АСС0052?", facts={}).account == "ACC0052"
     # У операции берём тот счёт, который рискованнее.
     assert quick("Что с T000922?", facts={}).account == "ACC0200"
+
+
+@pytest.mark.parametrize(
+    "question", ["Как зовут владельца счёта?", "Какой ИИН у ACC0200?", "Имя клиента?"]
+)
+def test_owner_is_not_in_data(question):
+    assert quick(question).text == NO_DATA
 
 
 def test_unknown_number_is_reported():
@@ -192,8 +199,7 @@ def test_chat_on_page(monkeypatch):
         monkeypatch,
         Response(answer=answer("Всего 1000 операций.")),
         Response(answer={**answer(), "kind": "place", "place": "groups"}),
-        Response(429),
-        Response(429),
+        *[Response(429)] * len(MODELS),
     )
     app = open_demo()
     click(app, "Спросить")
