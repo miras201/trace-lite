@@ -19,10 +19,14 @@ def click(app, label):
 def test_analyst_path():
     app = open_demo()
     assert [metric.value for metric in app.metric] == ["1 000", "205", "52 570 190"]
+    levels = "Низкий <b>895</b>", "Средний <b>3</b>", "Высокий <b>102</b>"
+    pages = [text.proto.body for text in app.get("html")]
+    assert any(all(level in page for level in levels) for page in pages)
 
     app.session_state["screen"] = "Риски"
     app.run()
     assert app.metric[0].value == "102"
+    assert app.checkbox[0].disabled
     click(app, "Граф")
     assert app.session_state["graph_open"]
     account = app.session_state["account"]
@@ -33,6 +37,8 @@ def test_analyst_path():
     assert any("{}: отмечен".format(account) in text.proto.body for text in app.get("html"))
     click(app, "Отметить")
     assert len(app.session_state["marked_transfers"]) == 1
+    app.checkbox[0].check().run()
+    assert len([button for button in app.button if button.label == "Граф"]) < 10
 
     app.session_state["screen"] = "Находки"
     app.run()

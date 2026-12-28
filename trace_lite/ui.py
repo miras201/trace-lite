@@ -7,6 +7,9 @@ from html import escape
 
 import streamlit as st
 
+from trace_lite.motion import prepare_motion
+from trace_lite.text import format_number
+
 LEVEL_COLORS = {"высокий": "red", "средний": "orange", "низкий": "gray"}
 
 
@@ -48,6 +51,33 @@ def card_html(row, subject, money, labels=(), calm=""):
     )
 
 
+def risk_bar_html(counts):
+    """Сколько операций каждого уровня, одной полосой. counts: уровень -> число."""
+    levels = [("низкий", "Низкий"), ("средний", "Средний"), ("высокий", "Высокий")]
+    pieces, legend = [], []
+    for level, title in levels:
+        count = int(counts.get(level, 0))
+        color = LEVEL_TEXT_COLORS[level]
+        if count:
+            # Даже 3 операции из тысячи должны быть видны.
+            pieces.append(
+                '<div style="flex: {} 1 6px; background: {};"></div>'.format(count, color)
+            )
+        legend.append(
+            '<span><i style="display: inline-block; width: 10px; height: 10px; '
+            'border-radius: 2px; margin-right: 6px; background: {};"></i>'
+            "{} <b>{}</b></span>".format(color, title, format_number(count))
+        )
+    return (
+        '<div style="margin: 8px 0 12px;"><div style="margin-bottom: 8px;">'
+        "Операции по уровню риска</div>"
+        '<div style="display: flex; gap: 2px; height: 12px; border-radius: 4px; '
+        'overflow: hidden;">{}</div>'
+        '<div style="display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 8px;">'
+        "{}</div></div>"
+    ).format("".join(pieces), "".join(legend))
+
+
 def _score_html(row):
     return '<b style="color: {}; font-size: 1.25rem;">{}</b><br>{}'.format(
         LEVEL_TEXT_COLORS[row.level], row.risk_score, row.level
@@ -72,7 +102,8 @@ def _badge_html(text, calm):
 STYLES = """
 <style>
 [class*="st-key-marked-card"] {
-    border: 2px solid #C62F3B;
+    border-color: #C62F3B;
+    box-shadow: inset 0 0 0 1px #C62F3B;
     background: rgba(198, 47, 59, 0.07);
 }
 [data-testid="stMultiSelect"] button[aria-label^="Remove"],
@@ -115,8 +146,10 @@ STYLES = """
 </style>
 """
 
+
 def apply_styles():
     st.html(STYLES)
+    prepare_motion()
 
 
 START_DOWNLOAD = """

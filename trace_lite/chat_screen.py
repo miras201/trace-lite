@@ -1,5 +1,6 @@
 """Окно чата справа внизу. Есть на каждой странице."""
 
+import time
 from html import escape
 
 import streamlit as st
@@ -118,7 +119,14 @@ def _show_panel(scores, transfers):
         _bubble("trace-question", escape(question))
         with st.spinner("Смотрю на страницу"):
             reply = _answer(question, page, scores, transfers, messages, key)
-    messages.append({"place": _place(page), "question": question, "reply": reply})
+    messages.append(
+        {
+            "place": _place(page),
+            "question": question,
+            "reply": reply,
+            "id": time.time_ns(),
+        }
+    )
     st.rerun(scope="fragment")
 
 
@@ -215,7 +223,7 @@ def _plain(reply):
 def _show_message(number, message):
     reply = message["reply"]
     _bubble("trace-question", escape(message["question"]))
-    _bubble("trace-answer", real_names(reply.text, reply.names))
+    _bubble("trace-answer", real_names(reply.text, reply.names), message["id"])
     if reply.note:
         st.caption(reply.note)
     if reply.hidden and reply.names:
@@ -241,5 +249,6 @@ def real_names(text, names):
     return LABEL.sub(replace, escape(keep_numbers_whole(text)))
 
 
-def _bubble(kind, text):
-    st.html('<div class="{}">{}</div>'.format(kind, text))
+def _bubble(kind, text, answer=""):
+    """answer: номер ответа. Браузер печатает каждый номер только один раз."""
+    st.html('<div class="{}" data-answer="{}">{}</div>'.format(kind, answer, text))

@@ -42,7 +42,7 @@ from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
-from trace_lite.ui import apply_styles, card_html
+from trace_lite.ui import apply_styles, card_html, risk_bar_html
 
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
@@ -50,8 +50,8 @@ ROWS_PER_PAGE = 10
 LEVELS = ["высокий", "средний", "низкий"]
 
 
-def show_data(result):
-    remember_page("Данные", data_facts, result)
+def show_data(result, scored):
+    remember_page("Данные", data_facts, result, scored)
     summary = summarize(result.transactions)
     left, middle, right = st.columns(3)
     left.metric("Транзакций", format_number(summary["transactions"]))
@@ -63,6 +63,8 @@ def show_data(result):
             summary["last"].strftime("%d.%m.%Y"),
         )
     )
+
+    st.html(risk_bar_html(scored["level"].value_counts()))
 
     if len(result.problems) > 0:
         st.warning("Пропущено строк с ошибками: {}".format(len(result.problems)))
@@ -331,14 +333,15 @@ def choose_marked(table, is_transfer):
         chosen |= table["receiver_account"].isin(accounts)
     else:
         chosen = table["account"].isin(accounts)
-    if not chosen.any():
-        return None
-    if st.checkbox(
-        "Показать только отмеченные и проверенные",
-        key="only marked {}".format(is_transfer),
-    ):
-        return table[chosen]
-    return None
+    key = "only marked {}".format(is_transfer)
+    is_empty = not chosen.any()
+    if is_empty:
+        st.session_state[key] = False
+    # Галочка есть всегда, иначе после первой отметки весь список съедет вниз.
+    is_on = st.checkbox(
+        "Показать только отмеченные и проверенные", key=key, disabled=is_empty
+    )
+    return table[chosen] if is_on else None
 
 
 def show_findings(transactions, findings):
@@ -489,7 +492,7 @@ def main():
     elif screen == "Отчёты":
         show_reports(transactions, findings, scored, accounts, groups, file_name)
     else:
-        show_data(result)
+        show_data(result, scored)
     if not is_graph:
         warm_up_charts()
     show_chat(*chat_names(raw, scored, accounts))

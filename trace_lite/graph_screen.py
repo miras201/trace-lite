@@ -15,6 +15,7 @@ from trace_lite.graph import (
 from trace_lite.graph_figure import draw_graph
 from trace_lite.links import find_links, keep_important, link_text
 from trace_lite.money import money_text, trace_money
+from trace_lite.motion import play_button
 from trace_lite.page_facts import graph_facts, remember_page
 from trace_lite.reviews import (
     OUTCOMES,
@@ -191,6 +192,8 @@ def _show_figure(transactions, scored, accounts, groups, account, scheme, contex
     for name, label in account_labels().items():
         roles[name] = "<br>".join(filter(None, [roles.get(name), label]))
 
+    if len(transfers) > 1:
+        play_button()
     scale = zoom_buttons(chart_key, positions)
     figure = draw_graph(
         network, positions, account, transfers, roles, accounts, near, scale=scale

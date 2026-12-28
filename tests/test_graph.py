@@ -86,6 +86,34 @@ def test_figure_is_drawn_for_every_account(steps):
         draw_graph(network, places, account, transfers, roles, accounts, near)
 
 
+def test_money_path_knows_order_and_arrows():
+    """Показ пути в браузере находит стрелки и подписи по номерам из meta."""
+    transactions = load_transactions(DEMO_FILE.read_bytes()).transactions
+    accounts = score_file(transactions)[1].set_index("account")
+    findings = find_all(transactions)
+    network = build_network(transactions)
+    for account in ("ACC0200", "ACC0089", "ACC0188"):
+        scheme = account_schemes(findings, transactions, account)[0]
+        transfers = rows_of(transactions, scheme)
+        places = place_neighbours(network, account, place_scheme(transfers, account), {})
+        figure = draw_graph(
+            network, places, account, transfers, scheme_roles(scheme), accounts, {}
+        )
+        notes = figure.layout.annotations
+        path = figure.layout.meta
+        times = [step["time"] for step in path["steps"]]
+        assert times == sorted(times)
+        assert len(times) == len({(row.sender_account, row.receiver_account) for row in transfers})
+        for step in path["steps"]:
+            assert notes[step["arrow"]].showarrow
+            assert not notes[step["label"]].showarrow
+            assert notes[step["label"]].text.split("<br>")[0] in step["text"]
+            for side in ("from", "to"):
+                name = list(places)[step[side]]
+                assert name in step["text"]
+                assert name in notes[path["nodes"][step[side]]].text
+
+
 def test_labels_of_large_group_do_not_cover_each_other():
     transactions = load_transactions(DEMO_FILE.read_bytes()).transactions
     findings = find_all(transactions)

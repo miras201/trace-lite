@@ -126,12 +126,15 @@ def draw_graph(
     ]
     pairs = {pair: rows for pair, rows in pairs.items() if pair[0] != pair[1]}
     _add_other_links(figure, positions, hints, scale)
+    first_arrow = len(figure.layout.annotations)
     for (sender, receiver), transfers in pairs.items():
         weak = all(row.transaction_id in weak_ids for row in transfers)
         color, width = (WEAK_LINE, 1.8) if weak else (SCHEME_LINE, 3)
         _add_arrow(figure, positions, sender, receiver, color, width, scale)
     # Номера счетов лежат поверх стрелок, а суммы встают туда, где свободно.
+    first_name = len(figure.layout.annotations)
     _add_names(figure, canvas, positions, account, in_scheme, roles)
+    first_label = len(figure.layout.annotations)
     for (sender, receiver), transfers in pairs.items():
         _add_label(
             figure, canvas, positions, sender, receiver, transfers, in_scheme, show_time
@@ -152,6 +155,7 @@ def draw_graph(
 
     figure.update_layout(
         height=canvas.height,
+        meta=_money_path(pairs, positions, first_arrow, first_name, first_label),
         margin={"l": 10, "r": 10, "t": 10, "b": 10},
         plot_bgcolor="white",
         paper_bgcolor="white",
@@ -164,6 +168,35 @@ def draw_graph(
         yaxis={"visible": False, "range": canvas.y_range},
     )
     return figure
+
+
+def _money_path(pairs, positions, first_arrow, first_name, first_label):
+    """Порядок переводов для показа в браузере, его читает motion.py.
+
+    У Plotly нет имён у подписей и стрелок, поэтому передаём их номера.
+    """
+    names = list(positions)
+    steps = []
+    for number, ((sender, receiver), transfers) in enumerate(pairs.items()):
+        first = min(transfers, key=lambda row: row.timestamp)
+        amount = format_money(sum(row.amount for row in transfers))
+        if len(transfers) > 1:
+            amount += ", переводов {}".format(len(transfers))
+        text = "{}, {} → {}, {}".format(
+            first.timestamp.strftime("%d.%m %H:%M"), sender, receiver, amount
+        )
+        steps.append(
+            {
+                "time": first.timestamp.isoformat(),
+                "text": text,
+                "arrow": first_arrow + number,
+                "label": first_label + number,
+                "from": names.index(sender),
+                "to": names.index(receiver),
+            }
+        )
+    steps.sort(key=lambda step: step["time"])
+    return {"steps": steps, "nodes": [first_name + place for place in range(len(names))]}
 
 
 def _full_height(positions):

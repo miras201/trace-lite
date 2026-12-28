@@ -57,7 +57,7 @@ def start_facts():
     }
 
 
-def data_facts(result):
+def data_facts(result, scored):
     table = result.transactions
     summary = summarize(table)
     largest = table.nlargest(MAX_LARGEST, "amount")
@@ -69,6 +69,8 @@ def data_facts(result):
         "период": "с {} по {}".format(
             summary["first"].strftime("%d.%m.%Y"), summary["last"].strftime("%d.%m.%Y")
         ),
+        "операций с риском 70 и выше": int((scored["risk_score"] >= HIGH).sum()),
+        "сколько операций со средним риском": _middle(scored),
         "пропущено строк с ошибками": len(result.problems),
         "средняя сумма": format_money(table["amount"].mean()),
         "обычная сумма (медиана)": format_money(table["amount"].median()),
