@@ -1,9 +1,6 @@
-"""Итог проверки, сохранение работы аналитика и список для скачивания."""
+"""Итог проверки и сохранение работы аналитика."""
 
-import csv
-import io
-
-from trace_lite import VERSION, reviews
+from trace_lite import reviews
 from tests.test_app import click, open_demo
 
 
@@ -80,22 +77,3 @@ def test_broken_review_file_does_not_stop_application():
     app = open_demo()
     assert app.session_state["outcomes"] == {}
     assert not app.exception
-
-
-def test_review_list(monkeypatch, demo_scores):
-    scored, accounts = demo_scores
-    state = {
-        "marked_accounts": {"ACC0076"},
-        "marked_transfers": {scored["transaction_id"].iloc[0]},
-        "outcomes": {"ACC0076": reviews.CONTINUE},
-        "comments": {"ACC0076": "=1+1", "ACC0005": "Знакомый"},
-    }
-    monkeypatch.setattr(reviews.st, "session_state", state)
-    text = reviews.review_csv(scored, accounts, "demo.csv").decode("utf-8-sig")
-    rows = list(csv.DictReader(io.StringIO(text), delimiter=";"))
-    assert len(rows) == 3
-    by_name = {row["Номер"]: row for row in rows}
-    assert by_name["ACC0076"]["Итог проверки"] == "проверять дальше"
-    assert by_name["ACC0076"]["Комментарий"] == "'=1+1"
-    assert by_name["ACC0005"]["Итог проверки"] == ""
-    assert {row["Версия правил"] for row in rows} == {VERSION}

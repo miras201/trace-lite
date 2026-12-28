@@ -1,271 +1,225 @@
-"""Отчёт по счёту в PDF: оценка, причины, граф, путь денег, что проверить."""
+"""Отчёты в PDF: по одному счёту и по группе.
 
-from collections import Counter
-from datetime import datetime
-from math import hypot
-from pathlib import Path
+На первой странице всё для решения: главное, что проверить, место для подписи.
+Дальше доказательства: рисунки схем и переводы.
+"""
 
-from fpdf import FPDF
-
-from trace_lite import VERSION
-from trace_lite.graph import place_scheme, scheme_roles
+from trace_lite.money import money_text, trace_money
+from trace_lite.pdf_page import ROOM_UNDER_TITLE, Report, draw_scheme, scheme_height
 from trace_lite.reviews import MARKED
 from trace_lite.rules import RULE_NAMES
 from trace_lite.scenarios import scenario_of
-from trace_lite.text import format_money, keep_numbers_whole
+from trace_lite.text import format_money, plural
 
-FONTS = Path(__file__).parent / "fonts"
-FILL = {"высокий": (198, 47, 59), "средний": (217, 119, 6), "низкий": (100, 116, 139)}
-RED = (198, 47, 59)
-DARK = (31, 41, 55)
-GRAY = (107, 114, 128)
-COMMENT_FILL = (253, 240, 241)
-NODE = 4.6
-MAX_OTHER_ROWS = 15
-LIMITS = (
-    "Ограничения. Система видит только движение денег: сумму, время, город и "
-    "канал. Причину перевода она не знает и может ошибаться. Владелец счёта сам "
-    "может быть жертвой. Решение принимает аналитик."
-)
-
-
-class Report(FPDF):
-    def __init__(self):
-        super().__init__(format="A4")
-        self.add_font("DejaVu", "", str(FONTS / "DejaVuSans.ttf"))
-        self.add_font("DejaVu", "B", str(FONTS / "DejaVuSans-Bold.ttf"))
-        self.set_margins(15, 15)
-        self.set_auto_page_break(True, 18)
-
-    def footer(self):
-        self.set_y(-13)
-        self.set_font("DejaVu", size=8)
-        self.set_text_color(*GRAY)
-        text = "TRACE Lite. Подсказка для проверки, а не доказательство вины. Стр. {}"
-        self.cell(0, 5, text.format(self.page_no()), align="C")
-
-    def title_line(self, text):
-        self.ln(3)
-        self.set_font("DejaVu", "B", 13)
-        self.set_text_color(*DARK)
-        self.multi_cell(0, 7, text, align="L", new_x="LMARGIN", new_y="NEXT")
-
-    def text_line(self, text, size=10.5, color=DARK):
-        self.set_font("DejaVu", size=size)
-        self.set_text_color(*color)
-        text = keep_numbers_whole(text)
-        self.multi_cell(0, 5.8, text, align="L", new_x="LMARGIN", new_y="NEXT")
-
-    def comment_box(self, text):
-        """Слова аналитика на цветном фоне с красной чертой слева."""
-        self.set_font("DejaVu", size=11.5)
-        self.set_text_color(*DARK)
-        self.set_fill_color(*COMMENT_FILL)
-        self.set_draw_color(*RED)
-        self.set_line_width(0.8)
-        self.multi_cell(
-            0,
-            6.4,
-            text,
-            border="L",
-            fill=True,
-            align="L",
-            padding=(2, 3, 2, 4),
-            new_x="LMARGIN",
-            new_y="NEXT",
-        )
-        self.set_line_width(0.2)
-
-    def bullets(self, lines):
-        for line in lines:
-            self.text_line("•  " + line)
-
-    def rows(self, header, rows, widths):
-        self.set_font("DejaVu", size=9)
-        self.set_text_color(*DARK)
-        self.set_draw_color(200, 205, 212)
-        self.set_fill_color(255, 255, 255)
-        with self.table(col_widths=widths, line_height=5.6, text_align="LEFT") as table:
-            for values in [header] + rows:
-                line = table.row()
-                for value in values:
-                    line.cell(value)
+MAX_SCHEMES = 4
+MAX_ROWS = 15
+MAX_ACCOUNTS = 40
 
 
 def build_report(
-    account, row, scheme, transfers, scored, accounts, outcome, comment, source
+    account, schemes, transactions, scored, accounts, outcome, comment, source
 ):
-    """row: оценка счёта, scored: оценки операций, accounts: оценки всех счетов.
+    """Отчёт по счёту.
 
-    outcome: отметка или итог проверки, source: имя файла и число операций.
+    schemes: находки счёта, первая та, что открыта на экране. scored: оценки
+    операций, accounts: оценки счетов. outcome: отметка или итог проверки,
+    source: имя файла и число операций.
     """
+    row = accounts.loc[account]
+    schemes = distinct_schemes(schemes, account)
     pdf = Report()
-    pdf.add_page()
-    pdf.set_font("DejaVu", "B", 18)
-    pdf.set_text_color(*DARK)
-    pdf.multi_cell(0, 9, "Отчёт по счёту {}".format(account), new_x="LMARGIN", new_y="NEXT")
-    pdf.text_line(
-        "Создан {}. Файл {}. Версия правил {}.".format(
-            datetime.now().strftime("%d.%m.%Y %H:%M"), source, VERSION
-        ),
-        9,
-        GRAY,
-    )
+    pdf.start("Отчёт по счёту {}".format(account), source)
 
-    pdf.title_line("Оценка риска: {} из 100, {}".format(row["risk_score"], row["level"]))
-    pdf.bullets(row["reasons"].split("\n"))
-    pdf.text_line(
-        "Получено {}, отправлено {}.".format(
-            format_money(row["received"]), format_money(row["sent"])
+    main = [
+        "Риск {} из 100, {}. Получено {}, отправлено {}.".format(
+            row["risk_score"],
+            row["level"],
+            format_money(row["received"]),
+            format_money(row["sent"]),
         )
-    )
+    ]
+    if schemes:
+        names = ", ".join(RULE_NAMES[scheme.rule].lower() for scheme in schemes)
+        ids = {name for scheme in schemes for name in scheme.reasons}
+        main.append("Что найдено: {}.".format(names))
+        main.append("Где деньги: {}".format(money_text(trace_money(transactions, ids))))
+    main.append("Итог проверки: {}.".format(_outcome_text(outcome)))
+    pdf.main_box(main)
 
-    pdf.title_line("Итог проверки")
-    if outcome == MARKED:
-        pdf.text_line("Счёт отмечен для проверки, итога пока нет.")
-    else:
-        pdf.text_line("{}.".format(outcome.capitalize() or "Счёт ещё не проверен"))
+    pdf.title_line("Почему такая оценка")
+    pdf.bullets(row["reasons"].split("\n"))
+    _add_checks(pdf, schemes)
     if comment.strip():
         pdf.title_line("Комментарий аналитика")
         pdf.comment_box(comment.strip())
-
-    if scheme is not None:
-        _add_scheme(pdf, account, scheme, transfers, accounts)
+    pdf.decision(outcome)
+    _add_schemes(pdf, schemes, account, scored, accounts)
+    _add_scenarios(pdf, schemes)
     _add_transfers(pdf, account, scored)
-    # Абзац не разрывается между страницами.
-    with pdf.unbreakable() as block:
-        block.ln(3)
-        block.text_line(LIMITS, 8.5, GRAY)
     return bytes(pdf.output())
 
 
-def _add_scheme(pdf, account, scheme, transfers, accounts):
-    pdf.title_line("Схема: {}".format(RULE_NAMES[scheme.rule]))
-    _draw_scheme(pdf, account, scheme, transfers, accounts)
-    pdf.title_line("Путь денег")
-    rows = [
+def build_group_report(number, group, scored, accounts, labels, comments, source):
+    """Отчёт по группе: одно дело на все связанные счета.
+
+    labels: счёт -> отметка или итог, comments: счёт -> слова аналитика.
+    """
+    pdf = Report()
+    pdf.start("Отчёт по группе {}".format(number), source)
+    people = "{} ({})".format(group.centre, group.centre_reason)
+    if group.end and group.end != group.centre:
+        people += " и {} (здесь осела большая часть денег)".format(group.end)
+    pdf.main_box(
         [
-            row.transaction_id,
-            row.timestamp.strftime("%d.%m.%Y %H:%M"),
-            row.sender_account,
-            row.receiver_account,
-            format_money(row.amount),
+            "Вошло {}. {} {}, {} {}.".format(
+                format_money(group.amount),
+                len(group.accounts),
+                plural(len(group.accounts), "счёт", "счёта", "счетов"),
+                len(group.core_ids),
+                plural(len(group.core_ids), "операция", "операции", "операций"),
+            ),
+            "Где деньги: {}".format(money_text(group.money)),
+            "С кого начать: {}.".format(people),
         ]
-        for row in transfers
-    ]
-    pdf.rows(
-        ["Операция", "Дата и время", "Отправитель", "Получатель", "Сумма"],
-        rows,
-        (22, 34, 28, 28, 30),
     )
-    story, checks = scenario_of(scheme)
-    pdf.title_line("Возможный сценарий")
-    pdf.bullets(story)
-    pdf.title_line("Что проверить")
-    pdf.bullets(checks)
+    pdf.title_line("Что произошло")
+    pdf.bullets(group.story)
+    _add_accounts(pdf, group, accounts, labels)
+    _add_checks(pdf, group.schemes)
+    commented = [name for name in group.accounts if comments.get(name, "").strip()]
+    if commented:
+        pdf.title_line("Комментарии аналитика")
+        for name in commented:
+            pdf.comment_box("{}: {}".format(name, comments[name].strip()))
+            pdf.ln(1)
+    outcomes = {labels.get(name, "") for name in group.accounts}
+    pdf.decision(outcomes.pop() if len(outcomes) == 1 else "")
+
+    _add_schemes(pdf, group.schemes, group.centre, scored, accounts)
+    _add_scenarios(pdf, group.schemes)
+    if group.weak_story:
+        pdf.title_line("Слабо связано, может быть случайно", room=14)
+        pdf.bullets(group.weak_story)
+    return bytes(pdf.output())
+
+
+def distinct_schemes(schemes, account):
+    """Схемы без повторов: транзит внутри цепочки это та же самая история."""
+    own = [scheme for scheme in schemes if account in scheme.accounts] or schemes[:1]
+    # Открытая на экране схема идёт первой, даже если счёт в ней только заплатил.
+    ordered = schemes[:1] + [scheme for scheme in own if scheme is not schemes[0]]
+    shown, told = [], set()
+    for scheme in ordered:
+        if not set(scheme.reasons) <= told:
+            shown.append(scheme)
+            told |= set(scheme.reasons)
+    return shown[:MAX_SCHEMES]
+
+
+def _outcome_text(outcome):
+    if outcome == MARKED:
+        return "счёт отмечен для проверки, решения пока нет"
+    return outcome.lower() or "счёт ещё не проверен"
+
+
+def _add_schemes(pdf, schemes, account, scored, accounts):
+    shown = schemes[:MAX_SCHEMES]
+    for number, scheme in enumerate(shown, start=1):
+        rows = scored[scored["transaction_id"].isin(set(scheme.reasons))]
+        rows = rows.sort_values(["timestamp", "transaction_id"])
+        transfers = list(rows.itertuples(index=False))
+        name = RULE_NAMES[scheme.rule]
+        title = "Схема {}: {}".format(number, name) if len(shown) > 1 else name
+        members = {row.sender_account for row in transfers}
+        members |= {row.receiver_account for row in transfers}
+        centre = account if account in members else transfers[0].sender_account
+        # Заголовок, рисунок и начало таблицы держатся вместе.
+        pdf.title_line(title, scheme_height(transfers, centre) + ROOM_UNDER_TITLE)
+        draw_scheme(pdf, centre, scheme, transfers, accounts)
+        pdf.rows(
+            ["Операция", "Дата и время", "Отправитель", "Получатель", "Сумма"],
+            [
+                [
+                    row.transaction_id,
+                    row.timestamp.strftime("%d.%m.%Y %H:%M"),
+                    row.sender_account,
+                    row.receiver_account,
+                    format_money(row.amount),
+                ]
+                for row in transfers
+            ],
+            (22, 34, 28, 28, 30),
+        )
+    if len(schemes) > len(shown):
+        pdf.text_line("Ещё схем: {}. Они есть на сайте.".format(len(schemes) - len(shown)))
+
+
+def _add_scenarios(pdf, schemes):
+    if schemes:
+        pdf.title_line("Возможный сценарий")
+        pdf.bullets(_without_repeats(scenario_of(scheme)[0] for scheme in schemes))
+
+
+def _add_checks(pdf, schemes):
+    if schemes:
+        pdf.title_line("Что проверить")
+        pdf.checks(checks_of(schemes))
+
+
+def checks_of(schemes):
+    """Что проверить по всем схемам сразу."""
+    return _without_repeats(scenario_of(scheme)[1] for scheme in schemes)
+
+
+def _without_repeats(parts):
+    return list(dict.fromkeys(line for part in parts for line in part))
+
+
+def _add_accounts(pdf, group, accounts, labels):
+    left = {holder.account: holder.amount for holder in group.money.holders}
+    order = sorted(
+        group.accounts,
+        key=lambda name: (-left.get(name, 0), -accounts.loc[name, "risk_score"], name),
+    )
+    pdf.title_line("Счета, сверху те, где осталось больше денег")
+    pdf.rows(
+        ["Счёт", "Риск", "Роль", "Осталось из схемы", "Итог проверки"],
+        [
+            [
+                name,
+                str(accounts.loc[name, "risk_score"]),
+                group.role_of(name),
+                format_money(left.get(name, 0)),
+                labels.get(name, "не проверен"),
+            ]
+            for name in order[:MAX_ACCOUNTS]
+        ],
+        (24, 13, 40, 34, 35),
+    )
+    if len(order) > MAX_ACCOUNTS:
+        pdf.text_line("И ещё счетов: {}.".format(len(order) - MAX_ACCOUNTS))
 
 
 def _add_transfers(pdf, account, scored):
     own = scored[
         (scored["sender_account"] == account) | (scored["receiver_account"] == account)
     ]
-    shown = own.head(MAX_OTHER_ROWS)
+    shown = own.head(MAX_ROWS)
     title = "Все операции счёта: {}".format(len(own))
     if len(shown) < len(own):
         title = "Операции счёта: {} самых рискованных из {}".format(len(shown), len(own))
     pdf.title_line(title)
-    rows = [
+    pdf.rows(
+        ["Операция", "Дата и время", "Перевод", "Сумма", "Риск"],
         [
-            row.transaction_id,
-            row.timestamp.strftime("%d.%m.%Y %H:%M"),
-            "{} → {}".format(row.sender_account, row.receiver_account),
-            format_money(row.amount),
-            str(row.risk_score),
-        ]
-        for row in shown.itertuples(index=False)
-    ]
-    pdf.rows(["Операция", "Дата и время", "Перевод", "Сумма", "Риск"], rows, (22, 34, 48, 28, 12))
-
-
-def _draw_scheme(pdf, account, scheme, transfers, accounts):
-    places = place_scheme(transfers, account)
-    xs = [x for x, _ in places.values()]
-    ys = [y for _, y in places.values()]
-    height = max(26, min(130, (max(ys) - min(ys)) * 0.17 + 26))
-    if pdf.get_y() + height > pdf.h - 20:
-        pdf.add_page()
-    top = pdf.get_y() + 4
-    width = pdf.epw - 36
-    step_x = width / (max(xs) - min(xs)) if max(xs) > min(xs) else 0
-    step_y = (height - 24) / (max(ys) - min(ys)) if max(ys) > min(ys) else 0
-    points = {}
-    for name, (x, y) in places.items():
-        points[name] = (
-            pdf.l_margin + 18 + (x - min(xs)) * step_x,
-            top + 7 + (max(ys) - y) * step_y,
-        )
-
-    pairs = {}
-    for row in transfers:
-        pairs.setdefault((row.sender_account, row.receiver_account), []).append(row)
-    columns = Counter(x for x, _ in places.values())
-    crowded = max(columns.values()) > 4
-    for (sender, receiver), rows in pairs.items():
-        if sender != receiver:
-            label = format_money(sum(row.amount for row in rows))
-            if len(rows) > 1:
-                label += ", {} шт.".format(len(rows))
-            _draw_arrow(pdf, points[sender], points[receiver], label, crowded)
-
-    roles = scheme_roles(scheme)
-    for name, (x, y) in points.items():
-        row = accounts.loc[name]
-        pdf.set_fill_color(*FILL[row["level"]])
-        pdf.set_draw_color(*(DARK if name == account else (255, 255, 255)))
-        pdf.set_line_width(0.9 if name == account else 0.2)
-        pdf.ellipse(x - NODE, y - NODE, 2 * NODE, 2 * NODE, style="DF")
-        _centered(pdf, x, y - 2, str(row["risk_score"]), 8, (255, 255, 255), "B")
-        style = "B" if name == account else ""
-        if columns[places[name][0]] > 4:
-            # Узлы стоят вплотную, поэтому номер сбоку, а не снизу.
-            side = -1 if places[name][0] == min(xs) else 1
-            _centered(pdf, x + side * (NODE + 8), y - 1.8, name, 7, DARK, style)
-            continue
-        _centered(pdf, x, y + NODE + 0.3, name, 7, DARK, style)
-        if roles.get(name):
-            _centered(pdf, x, y + NODE + 3.6, roles[name], 6.5, GRAY)
-    pdf.set_line_width(0.2)
-    pdf.set_y(max(y for _, y in points.values()) + NODE + 7)
-
-
-def _draw_arrow(pdf, start, end, label, crowded):
-    length = hypot(end[0] - start[0], end[1] - start[1])
-    if length <= 2 * NODE:
-        return
-    unit = ((end[0] - start[0]) / length, (end[1] - start[1]) / length)
-    begin = (start[0] + unit[0] * (NODE + 0.6), start[1] + unit[1] * (NODE + 0.6))
-    tip = (end[0] - unit[0] * (NODE + 0.6), end[1] - unit[1] * (NODE + 0.6))
-    pdf.set_draw_color(*RED)
-    pdf.set_fill_color(*RED)
-    pdf.set_line_width(0.5)
-    pdf.line(*begin, *tip)
-    back = (tip[0] - unit[0] * 2.4, tip[1] - unit[1] * 2.4)
-    side = (-unit[1] * 1.2, unit[0] * 1.2)
-    pdf.polygon(
-        [tip, (back[0] + side[0], back[1] + side[1]), (back[0] - side[0], back[1] - side[1])],
-        style="F",
+            [
+                row.transaction_id,
+                row.timestamp.strftime("%d.%m.%Y %H:%M"),
+                "{} → {}".format(row.sender_account, row.receiver_account),
+                format_money(row.amount),
+                str(row.risk_score),
+            ]
+            for row in shown.itertuples(index=False)
+        ],
+        (22, 34, 48, 28, 12),
     )
-    share = 0.3 if crowded else 0.5
-    x = start[0] + (end[0] - start[0]) * share
-    y = start[1] + (end[1] - start[1]) * share
-    _centered(pdf, x, y - 4.2, label, 6.8, RED, background=True)
-
-
-def _centered(pdf, x, y, text, size, color, style="", background=False):
-    pdf.set_font("DejaVu", style, size)
-    pdf.set_text_color(*color)
-    width = pdf.get_string_width(text) + 1
-    pdf.set_xy(x - width / 2, y)
-    if background:
-        pdf.set_fill_color(255, 255, 255)
-    pdf.cell(width, 3.6, text, align="C", fill=background)

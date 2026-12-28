@@ -8,6 +8,7 @@ import streamlit as st
 
 from trace_lite.ai_facts import account_facts
 from trace_lite.loader import REQUIRED_COLUMNS, summarize
+from trace_lite.money import money_text, trace_money
 from trace_lite.reviews import account_labels
 from trace_lite.rules import NIGHT_END_HOUR, RULE_NAMES
 from trace_lite.scoring import HIGH, MEDIUM
@@ -43,7 +44,9 @@ def start_facts():
             "ставит каждой операции и каждому счёту оценку риска от 0 до 100 с причинами",
             "рисует граф связей счёта и показывает путь денег",
             "собирает связанные схемы в группы",
-            "сохраняет отметки и итоги проверки, делает отчёт в PDF",
+            "считает, сколько денег схемы ещё лежит на счетах участников",
+            "сохраняет отметки и итоги проверки, делает отчёты в PDF и рабочий список "
+            "для Excel",
         ],
     }
 
@@ -172,6 +175,10 @@ def groups_facts(groups):
     return {
         "что такое группа": "подозрительные схемы, в которых участвует один и тот же счёт",
         "групп": len(groups),
+        "вошло денег во все группы": format_money(sum(group.amount for group in groups)),
+        "во всех группах осталось на счетах участников не меньше": format_money(
+            sum(group.money.left for group in groups)
+        ),
         "группы, сверху самые крупные": [
             _group(number, group)
             for number, group in enumerate(groups[:MAX_ROWS], start=1)
@@ -183,6 +190,7 @@ def _group(number, group):
     return {
         "группа": number,
         "вошло денег": format_money(group.amount),
+        "где деньги сейчас": money_text(group.money),
         "счетов": len(group.accounts),
         "операций": len(group.transfers) - len(group.weak_ids),
         "что произошло": group.story,
@@ -200,7 +208,7 @@ def group_facts(group, number, accounts):
         {
             "счёт": name,
             "риск": int(accounts.loc[name, "risk_score"]),
-            "роль": group.roles.get(name, "участник").replace("<br>", ", "),
+            "роль": group.role_of(name),
         }
         for name in group.accounts[:MAX_ROWS]
     ]
@@ -286,5 +294,10 @@ def graph_facts(account, scheme, transactions, findings, scored, accounts, group
         "открыт счёт": account,
         "выбрана схема": RULE_NAMES[scheme.rule] if scheme else "схем нет",
         "отметка или итог проверки": account_labels().get(account, "нет"),
+        "где деньги выбранной схемы сейчас": money_text(
+            trace_money(transactions, scheme.reasons)
+        )
+        if scheme
+        else "схем нет",
         **facts,
     }

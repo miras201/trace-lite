@@ -15,7 +15,7 @@ from trace_lite.chat import (
     place_reply,
 )
 from trace_lite.rules import RULE_NAMES
-from trace_lite.text import format_number, plural
+from trace_lite.text import first_up, format_number, plural
 
 BY_PROGRAM = "Ответ программы, без ИИ."
 NOTHING_FOUND = (
@@ -96,6 +96,7 @@ def _groups(facts):
             "С кого начать в этой группе?": "Со счёта {}: {}.".format(
                 first["счёт"], first["почему"]
             ),
+            "Где деньги сейчас?": first_up(facts["где деньги сейчас"]),
         }
     groups = facts["группы, сверху самые крупные"]
     if not groups:
@@ -106,6 +107,14 @@ def _groups(facts):
             "Группа 1: вошло {}, счетов {}, операций {}."
         ).format(group["вошло денег"], group["счетов"], group["операций"]),
         "Что произошло в первой группе?": " ".join(group["что произошло"]),
+        "Где деньги сейчас?": (
+            "Во все группы вошло {}. На счетах участников осталось не меньше {}. "
+            "Самая крупная группа 1: {}"
+        ).format(
+            facts["вошло денег во все группы"],
+            facts["во всех группах осталось на счетах участников не меньше"],
+            group["где деньги сейчас"],
+        ),
     }
 
 
@@ -158,6 +167,7 @@ def _graph(facts):
             + ("." if text[-1] not in "?!" else "")
             for number, text in enumerate(facts["схемы"][0]["что проверить"], start=1)
         )
+        answers["Где деньги сейчас?"] = first_up(facts["где деньги выбранной схемы сейчас"])
     return answers
 
 

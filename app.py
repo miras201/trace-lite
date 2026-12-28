@@ -32,9 +32,7 @@ from trace_lite.quality_screen import show_quality
 from trace_lite.reviews import (
     ORDINARY,
     account_labels,
-    has_review,
     open_review,
-    review_csv,
     toggle_accounts,
     toggle_transfer,
     unmark_transfer,
@@ -43,12 +41,14 @@ from trace_lite.rules import RULE_NAMES
 from trace_lite.scoring import HIGH, results_csv, score_accounts, score_transactions
 from trace_lite.search import find_all
 from trace_lite.text import format_money, format_number
-from trace_lite.ui import apply_styles, card_html
+from trace_lite.ui import apply_styles, card_html, start_download
+from trace_lite.worklist import build_worklist
 
 DEMO_FILE = Path(__file__).parent / "data" / "transactions.csv"
 # Ширина одной буквы в таблице, с небольшим запасом.
 LETTER_WIDTH = 8
 ROWS_PER_PAGE = 10
+EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 LEVELS = ["высокий", "средний", "низкий"]
 
 
@@ -245,8 +245,26 @@ def show_risk_row(row, is_transfer, account_scores):
             st.rerun()
 
 
+def download_worklist(scored, accounts, groups, findings, file_name):
+    review = {
+        "labels": account_labels(),
+        "comments": st.session_state["comments"],
+        "marked_transfers": st.session_state["marked_transfers"],
+    }
+    source = "{}, операций: {}".format(file_name, format_number(len(scored)))
+    try:
+        data = build_worklist(scored, accounts, groups, findings, review, source)
+    except ImportError:
+        st.error(
+            "Нет библиотеки для Excel. В папке проекта выполните команду "
+            "pip install -r requirements.txt и запустите сайт заново."
+        )
+        return
+    start_download(data, "worklist.xlsx", EXCEL_TYPE)
+
+
 @st.fragment
-def show_risks(scored, accounts, file_name):
+def show_risks(scored, accounts, groups, findings, file_name):
     """Фрагмент: при листании обновляется только список, а не вся страница."""
     remember_page("Риски", risks_facts, scored, accounts, scored.head(0), "ничего")
     note_button("Риски → весь экран")
@@ -266,14 +284,14 @@ def show_risks(scored, accounts, file_name):
         "text/csv",
         use_container_width=True,
     )
-    if has_review():
-        right.download_button(
-            "Скачать итоги проверки",
-            review_csv(scored, accounts, file_name),
-            "review.csv",
-            "text/csv",
-            use_container_width=True,
-        )
+    if right.button(
+        "Рабочий список (Excel)",
+        key="worklist",
+        type="primary",
+        use_container_width=True,
+        help="Кого проверить, почему, где деньги и что вы решили",
+    ):
+        download_worklist(scored, accounts, groups, findings, file_name)
     st.write(
         "70+ означает высокий риск. Оценка показывает, что проверить первым. Она не доказывает вину: "
         "владелец счёта с высоким риском сам может быть жертвой."
@@ -500,9 +518,9 @@ def main():
         st.button(back, on_click=close_graph)
         show_graph(transactions, findings, scored, accounts, groups, file_name)
     elif screen == "Риски":
-        show_risks(scored, accounts, file_name)
+        show_risks(scored, accounts, groups, findings, file_name)
     elif screen == "Группы":
-        show_groups(transactions, groups, accounts)
+        show_groups(transactions, groups, scored, accounts, file_name)
     elif screen == "Находки":
         show_findings(transactions, findings)
     elif screen == "Качество":

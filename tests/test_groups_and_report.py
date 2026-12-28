@@ -1,7 +1,7 @@
 from tests.test_rules import CHAIN, make
 from trace_lite.graph import account_schemes, place_group, place_scheme
 from trace_lite.groups import entered_amount, find_groups
-from trace_lite.report import build_report
+from trace_lite.report import build_group_report, build_report, distinct_schemes
 from trace_lite.scoring import score_file
 from trace_lite.search import find_all
 
@@ -45,15 +45,10 @@ def test_report_is_built_for_every_account():
     scored, accounts = score_file(transactions)
     accounts = accounts.set_index("account")
     for account in accounts.index:
-        schemes = account_schemes(findings, transactions, account)
-        scheme = schemes[0] if schemes else None
-        ids = set(scheme.reasons) if scheme else set()
-        chosen = transactions[transactions["transaction_id"].isin(ids)]
         report = build_report(
             account,
-            accounts.loc[account],
-            scheme,
-            list(chosen.itertuples(index=False)),
+            account_schemes(findings, transactions, account),
+            transactions,
             scored,
             accounts,
             "не хватает данных",
@@ -61,6 +56,49 @@ def test_report_is_built_for_every_account():
             "demo.csv, операций: 65",
         )
         assert report.startswith(b"%PDF")
+
+
+def test_group_report_is_built():
+    transactions = make(CHAIN + second_chain())
+    findings = find_all(transactions)
+    scored, accounts = score_file(transactions)
+    for number, group in enumerate(find_groups(scored, findings), start=1):
+        labels = {group.centre: "проверять дальше"}
+        report = build_group_report(
+            number,
+            group,
+            scored,
+            accounts.set_index("account"),
+            labels,
+            {group.centre: "Ә<b>"},
+            "demo.csv",
+        )
+        assert report.startswith(b"%PDF")
+
+
+def test_same_story_is_told_once_in_report():
+    """Транзит внутри цепочки это та же цепочка, второй круг это новая схема."""
+    circle = [("15:00", "B", "X", 90000), ("15:20", "X", "Y", 88000)]
+    transactions = make(CHAIN + circle + [("15:50", "Y", "B", 87000)])
+    schemes = account_schemes(find_all(transactions), transactions, "B")
+    rules = [scheme.rule for scheme in schemes]
+    assert len(rules) > 2
+    shown = distinct_schemes(schemes, "B")
+    assert sorted(scheme.rule for scheme in shown) == ["chain", "cycle"]
+    # Схема, открытая на экране, всегда первая.
+    transit = [scheme for scheme in schemes if scheme.rule == "transit"]
+    if transit:
+        others = [scheme for scheme in schemes if scheme is not transit[0]]
+        assert distinct_schemes(transit[:1] + others, "B")[0] is transit[0]
+
+
+def test_who_only_paid_has_own_role():
+    transactions = make(CHAIN + second_chain())
+    scored, _ = score_file(transactions)
+    group = find_groups(scored, find_all(transactions))[0]
+    group.core_roles.clear()
+    assert group.role_of(group.accounts[0]) == "только отправил"
+    assert group.role_of(group.accounts[-1]) == "только получил"
 
 
 def test_mixed_group_keeps_nodes_apart():

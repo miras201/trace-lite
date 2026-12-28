@@ -15,6 +15,7 @@ import networkx as nx
 import pandas as pd
 
 from trace_lite.graph import scheme_roles
+from trace_lite.money import Money, trace_money
 from trace_lite.scoring import HIGH, weight_of
 from trace_lite.story import tell
 
@@ -28,12 +29,31 @@ class Group:
     transfers: pd.DataFrame
     weak_ids: set  # операции слабо связанных схем
     amount: float  # сколько денег вошло в основную схему
-    roles: dict
+    roles: dict  # подписи на графе, вместе со слабо связанными схемами
+    core_roles: dict  # роли только в основной схеме
     story: list
     weak_story: list
     centre: str
     centre_reason: str
     end: str  # где осели деньги, пусто, если они никуда не осели
+    schemes: list  # главные находки по порядку времени, без слабо связанных
+    money: Money  # где деньги основной схемы сейчас
+
+    @property
+    def core_ids(self):
+        """Операции основной схемы, без слабо связанных."""
+        return set(self.transfers["transaction_id"]) - self.weak_ids
+
+    def role_of(self, account):
+        """Роль одной строкой. Кто только заплатил, может оказаться жертвой."""
+        if account in self.core_roles:
+            return self.core_roles[account]
+        core = self.transfers[~self.transfers["transaction_id"].isin(self.weak_ids)]
+        if account not in set(core["receiver_account"]):
+            return "только отправил"
+        if account not in set(core["sender_account"]):
+            return "только получил"
+        return "участник"
 
 
 def find_groups(scored, findings):
@@ -44,7 +64,7 @@ def find_groups(scored, findings):
 
     groups = []
     for core in _connected(schemes):
-        group = _build_group(core, schemes, risky, by_id)
+        group = _build_group(core, schemes, risky, by_id, scored)
         if len(group.accounts) >= MIN_ACCOUNTS:
             groups.append(group)
     return sorted(groups, key=lambda group: group.amount, reverse=True)
@@ -78,7 +98,7 @@ def _connected(schemes):
     ]
 
 
-def _build_group(core, schemes, risky, by_id):
+def _build_group(core, schemes, risky, by_id, scored):
     core_ids = set()
     members = set()
     for scheme in core:
@@ -105,10 +125,8 @@ def _build_group(core, schemes, risky, by_id):
     transfers = transfers.sort_values(["timestamp", "transaction_id"])
     shown = set(transfers["sender_account"]) | set(transfers["receiver_account"])
 
-    roles = {}
-    for scheme in _strong_first(core) + _strong_first(told_weak):
-        for account, role in scheme_roles(scheme).items():
-            roles.setdefault(account, role)
+    core_roles = _roles(core)
+    roles = {**_roles(told_weak), **core_roles}
     centre, centre_reason = _centre(rows)
     return Group(
         accounts=sorted(accounts),
@@ -117,11 +135,14 @@ def _build_group(core, schemes, risky, by_id):
         weak_ids=set(transfers["transaction_id"]) - core_ids,
         amount=entered_amount(rows),
         roles=roles,
+        core_roles=core_roles,
         story=story,
         weak_story=weak_story,
         centre=centre,
         centre_reason=centre_reason,
         end=_end(rows),
+        schemes=sorted(told, key=lambda item: _rows(item.reasons, by_id)[0].timestamp),
+        money=trace_money(scored, core_ids),
     )
 
 
@@ -134,6 +155,15 @@ def _rows(ids, by_id):
 
 def _accounts(rows):
     return {row.sender_account for row in rows} | {row.receiver_account for row in rows}
+
+
+def _roles(schemes):
+    """Если ролей несколько, важнее та, что из более сильной схемы."""
+    roles = {}
+    for scheme in _strong_first(schemes):
+        for account, role in scheme_roles(scheme).items():
+            roles.setdefault(account, role)
+    return roles
 
 
 def _strong_first(findings):

@@ -4,11 +4,25 @@ import streamlit as st
 
 from trace_lite.graph import MAX_CIRCLE, build_network, place_group
 from trace_lite.graph_figure import draw_graph
+from trace_lite.money import money_text
 from trace_lite.notes import note_button
 from trace_lite.page_facts import group_facts, groups_facts, remember_page
+from trace_lite.report import build_group_report
 from trace_lite.reviews import account_labels, toggle_accounts
-from trace_lite.text import format_money, keep_numbers_whole, plural
+from trace_lite.text import (
+    first_up,
+    format_money,
+    format_number,
+    keep_numbers_whole,
+    plural,
+)
+from trace_lite.ui import start_download
 from trace_lite.zoom import zoom_buttons
+
+MONEY_HELP = (
+    "Идём по всем переводам файла по порядку. Любой перевод со счёта сначала тратит "
+    "деньги схемы, поэтому остаток занижен. Что было после конца файла, не видно."
+)
 
 
 def open_group(number):
@@ -34,11 +48,12 @@ def open_group_account(chart_key):
             return
 
 
-def show_groups(transactions, groups, accounts):
+def show_groups(transactions, groups, scored, accounts, file_name):
     number = st.session_state.get("group")
     if number is not None and number < len(groups):
         st.button("← Назад к группам", on_click=close_group)
-        _show_group(transactions, groups[number], number, accounts)
+        source = "{}, операций: {}".format(file_name, format_number(len(transactions)))
+        _show_group(transactions, groups[number], number, scored, accounts, source)
         return
 
     remember_page("Группы", groups_facts, groups)
@@ -50,6 +65,16 @@ def show_groups(transactions, groups, accounts):
     if not groups:
         st.info("Связанных групп не нашлось.")
         return
+    entered, left, _ = st.columns([2, 3, 2])
+    entered.metric(
+        "Вошло денег во все группы",
+        format_money(sum(group.amount for group in groups)),
+    )
+    left.metric(
+        "Осталось на счетах участников, не меньше",
+        format_money(sum(group.money.left for group in groups)),
+        help=MONEY_HELP,
+    )
     for number, group in enumerate(groups):
         _show_card(group, number)
 
@@ -64,8 +89,11 @@ def _show_card(group, number):
     with st.container(border=True, key=card_key):
         title, story, action = st.columns([2.2, 6, 1.8])
         title.markdown(
-            "**Группа {}**  \nвошло {}  \n{}".format(
-                number + 1, format_money(group.amount), _size_text(group)
+            "**Группа {}**  \nвошло {}  \nосталось {}  \n{}".format(
+                number + 1,
+                format_money(group.amount),
+                format_money(group.money.left),
+                _size_text(group),
             )
         )
         if marked:
@@ -108,17 +136,39 @@ def _size_text(group):
     )
 
 
-def _show_group(transactions, group, number, accounts):
+def _show_group(transactions, group, number, scored, accounts, source):
     accounts = accounts.set_index("account")
     remember_page("Группы", group_facts, group, number, accounts)
     st.header("Группа {}".format(number + 1))
-    entered, size, action = st.columns([2, 3, 2], vertical_alignment="center")
+    entered, left, size, action = st.columns(
+        [2, 2.6, 2, 2], vertical_alignment="center"
+    )
     entered.metric("Вошло денег", format_money(group.amount))
+    left.metric(
+        "Осталось на счетах, не меньше",
+        format_money(group.money.left),
+        help=MONEY_HELP,
+    )
     size.write(_size_text(group))
     _mark_button(action, group, number)
+    if action.button(
+        "Отчёт в PDF", key="group report", type="primary", use_container_width=True
+    ):
+        report = build_group_report(
+            number + 1,
+            group,
+            scored,
+            accounts,
+            account_labels(),
+            st.session_state["comments"],
+            source,
+        )
+        start_download(report, "group_{}.pdf".format(number + 1), "application/pdf")
 
     st.subheader("Что произошло")
     st.markdown(_bullets(group.story))
+    st.subheader("Где деньги сейчас")
+    st.write(keep_numbers_whole(first_up(money_text(group.money))))
     _show_first_to_check(group, accounts)
     _show_figure(transactions, group, number, accounts)
     if group.weak_story:
