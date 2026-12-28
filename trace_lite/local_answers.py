@@ -214,18 +214,24 @@ READY = {
 }
 
 
-def local_reply(question, page, facts, scores, transfers):
+def local_reply(question, page, facts, scores, transfers, before=""):
     """Лучшее, что можно ответить без ИИ.
 
     Сначала частые вопросы, потом место на сайте, потом строки страницы с теми же
     словами. Если совпало мало, честно говорим, что не поняли.
     scores: счёт -> оценка, transfers: операция -> её два счёта.
+    before: прошлый вопрос. «А в 5?» после «Сколько денег в группе 3?» это та же
+    просьба с другим числом.
     """
     named = find_names(question, scores, transfers)[1]
     reply = _about_name(named[0], page, facts, scores, transfers) if named else None
     if reply is None:
         text = known_answer(question, page, facts, ready_questions(page, facts))
         reply = Reply(text) if text else _find_answer(question, page, facts)
+    number = re.search(r"\b\d+\b", question)
+    if reply.unclear and number and re.search(r"\b\d+\b", before):
+        again = re.sub(r"\b\d+\b", number.group(), before, count=1)
+        return local_reply(again, page, facts, scores, transfers)
     reply.note = BY_PROGRAM
     return reply
 
