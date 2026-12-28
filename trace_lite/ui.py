@@ -140,6 +140,11 @@ STYLES = """
     content: "или перетащите CSV сюда";
     font-size: 0.875rem;
 }
+/* Без своего фона браузер на обычном экране рисует всю страницу заново на каждый
+   шаг колеса. С непрозрачным фоном он сдвигает уже готовую картинку. */
+[data-testid="stMain"], .st-key-chat-talk {
+    background-color: #FFFFFF;
+}
 /* Сверху у Streamlit много пустого места, а карточки рисков уходят под экран. */
 [data-testid="stMainBlockContainer"] {
     padding-top: 2.5rem;
