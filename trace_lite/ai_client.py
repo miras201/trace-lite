@@ -66,7 +66,7 @@ class AiError(Exception):
 
 
 class KeyProblem(AiError):
-    """Ключ не подошёл, его нужно ввести заново."""
+    """Ключ не подошёл, вторую модель спрашивать незачем."""
 
 
 @dataclass
@@ -184,7 +184,7 @@ def _problem(response):
         return AiError("Gemini недоступен в этой стране или через этот VPN.")
     if code in (401, 403) or "api key" in _message(response):
         return KeyProblem(
-            "Gemini не принял ключ. Скопируйте его заново на aistudio.google.com/apikey."
+            "Gemini не принял ключ. Проверьте его в файле .streamlit/secrets.toml."
         )
     if code == 429:
         return AiError(
