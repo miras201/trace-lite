@@ -19,6 +19,7 @@ from trace_lite.chat import (
     PLACES,
     RULES,
     ask,
+    asks_to_explain,
     make_message,
     place_reply,
     quick_reply,
@@ -257,3 +258,17 @@ def test_chat_before_file_and_without_key(monkeypatch):
     click(app, "Спросить")
     assert app.text_input[0].label == "Ключ Gemini"
     assert not app.exception
+
+
+@pytest.mark.parametrize(
+    "question, is_request",
+    [
+        ("Объясни этот счёт", True),
+        ("объясни мне счет?", True),
+        ("Объясните этот счёт.", True),
+        ("Объясни, что такое транзит", False),
+        ("Этот счёт опасный?", False),
+    ],
+)
+def test_request_to_explain_account(question, is_request):
+    assert asks_to_explain(question) == is_request

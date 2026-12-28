@@ -15,6 +15,7 @@ from tests.conftest import DEMO_FILE
 from tests.test_app import click, open_demo
 from trace_lite import ai_client
 from trace_lite.ai_client import AiError, KeyProblem, check_answer, explain
+from trace_lite.local_answers import BY_PROGRAM
 from trace_lite.ai_facts import Facts, Labels, collect_facts
 from trace_lite.groups import find_groups
 from trace_lite.loader import load_transactions
@@ -214,15 +215,40 @@ def open_explanation():
     app.session_state["screen"] = "Риски"
     app.run()
     click(app, "Граф")
+    click(app, "Спросить")
     click(app, "Объясни этот счёт")
     return app
+
+
+def last_reply(app):
+    return app.session_state["chat_messages"][-1]["reply"]
 
 
 def test_application_works_without_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     app = open_explanation()
+    assert "риск 100 из 100" in last_reply(app).text
+    assert last_reply(app).note == BY_PROGRAM
     assert app.text_input[0].label == "Ключ Gemini"
     assert not app.exception
+
+
+def test_program_explains_account_when_ai_is_busy(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    gemini(monkeypatch, *[Response(503)] * len(ai_client.MODELS))
+    app = open_explanation()
+    assert "риск 100 из 100" in last_reply(app).text
+    assert "Пока ответила программа" in last_reply(app).note
+    assert not app.exception
+
+
+def test_every_account_gets_its_own_questions(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = open_explanation()
+    labels = [button.label for button in app.button]
+    assert "Объясни этот счёт" not in labels
+    app.selectbox[0].select_index(3).run()
+    assert "Объясни этот счёт" in [button.label for button in app.button]
 
 
 def test_answer_shows_real_numbers(monkeypatch):
@@ -232,5 +258,6 @@ def test_answer_shows_real_numbers(monkeypatch):
     pages = " ".join(item.proto.body for item in app.get("html"))
     assert "<b>T000922</b>" in pages
     assert "[A1]" not in pages
-    assert any("черновик" in item.value for item in app.markdown)
+    assert "Возможно и честное объяснение" in pages
+    assert any("Черновик ИИ" in item.value for item in app.caption)
     assert not app.exception

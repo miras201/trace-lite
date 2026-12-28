@@ -6,7 +6,7 @@
 
 import streamlit as st
 
-from trace_lite.ai_facts import account_facts
+from trace_lite.ai_facts import account_facts, collect_facts
 from trace_lite.loader import REQUIRED_COLUMNS, summarize
 from trace_lite.money import money_text, trace_money
 from trace_lite.reviews import account_labels
@@ -33,6 +33,12 @@ def page_title():
 def page_facts():
     _, collect, args = st.session_state["page"]
     return collect(*args)
+
+
+def explanation_facts():
+    """Факты об открытом на графе счёте для записки от ИИ, уже с метками."""
+    account, _, *tables = st.session_state["page"][2]
+    return collect_facts(account, *tables)
 
 
 def start_facts():

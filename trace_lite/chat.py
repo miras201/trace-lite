@@ -67,9 +67,6 @@ PLACES = {
         "соседи счёта, связь двух счетов, размер рисунка",
         "Над рисунком выберите «Соседи на 1 шаг» или «Соседи на 2 шага».",
     ),
-    "explain": Place(
-        GRAPH, "записка от ИИ о счёте", "Нажмите «Объясни этот счёт» справа вверху."
-    ),
     "outcome": Place(
         GRAPH,
         "записать итог проверки счёта и комментарий",
@@ -190,6 +187,9 @@ PERSONAL = re.compile(
 )
 # «Какие?» и «А кто второй?» это продолжение разговора, их поймёт только ИИ.
 CONTINUES = re.compile(r"(?:[аи]\s.+|\S+(?:\s+\S+)?)", re.IGNORECASE)
+EXPLAIN = re.compile(
+    r"объясни\w*\s+(?:мне\s+)?(?:(?:этот|данный)\s+)?сч[её]т\W*", re.IGNORECASE
+)
 GREETING = re.compile(
     r"(?:привет\w*|здравствуй\w*|добрый \w+|салам|сәлем|спасибо)\W*", re.IGNORECASE
 )
@@ -207,6 +207,23 @@ class Reply:
     hidden: int = 0
     model: str = ""  # пусто, если ИИ не спрашивали
     note: str = ""  # подпись под ответом
+
+
+def asks_to_explain(question):
+    """«Объясни этот счёт»: на это есть отдельная записка, а не ответ чата."""
+    return bool(EXPLAIN.fullmatch(question.strip()))
+
+
+def explanation_text(answer):
+    parts = [" ".join(answer.summary)]
+    for title, lines in (
+        ("На чём основано", answer.evidence),
+        ("Возможно и честное объяснение", answer.innocent),
+        ("Что проверить сначала", answer.checks),
+    ):
+        if lines:
+            parts.append("\n".join([title + ":"] + ["• " + line for line in lines]))
+    return "\n\n".join(parts)
 
 
 def is_off_topic(question, is_first):

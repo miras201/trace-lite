@@ -4,51 +4,35 @@ from html import escape
 
 import streamlit as st
 
-from trace_lite.ai_client import AiError, KeyProblem
+from trace_lite.ai_client import AiError, KeyProblem, explain
 from trace_lite.ai_facts import LABEL, Labels, find_label
-from trace_lite.ai_screen import ask_for_key, find_key, forget_key, real_names
+from trace_lite.ai_key import ask_for_key, find_key, forget_key
 from trace_lite.chat import (
     GRAPH,
     MAX_QUESTION,
     Reply,
     ask,
+    asks_to_explain,
+    explanation_text,
     make_message,
     quick_reply,
 )
-from trace_lite.local_answers import BY_PROGRAM, local_reply, ready_questions
-from trace_lite.page_facts import page_facts, page_title
+from trace_lite.chat_window import prepare_window
+from trace_lite.local_answers import (
+    BY_PROGRAM,
+    EXPLAIN,
+    local_reply,
+    ready_questions,
+)
+from trace_lite.page_facts import explanation_facts, page_facts, page_title
+from trace_lite.text import keep_numbers_whole
 
 HEIGHT = 330
-
-STYLES = """
-<style>
-.st-key-chat { position: fixed; right: 24px; bottom: 24px; width: auto; z-index: 1000; }
-.st-key-chat-panel {
-    width: min(400px, calc(100vw - 32px));
-    padding: 14px 16px;
-    border: 1px solid #D5DAE1;
-    border-radius: 12px;
-    background: white;
-    box-shadow: 0 8px 28px rgba(31, 41, 55, 0.18);
-}
-.trace-question, .trace-answer {
-    width: fit-content;
-    max-width: 92%;
-    padding: 8px 12px;
-    border-radius: 10px;
-    font-size: 0.95rem;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-}
-.trace-question { margin-left: auto; background: #C62F3B; color: white; }
-.trace-answer { background: #F1F3F6; }
-</style>
-"""
 
 
 def show_chat(scores, transfers):
     """scores: счёт -> оценка, transfers: операция -> её два счёта."""
-    st.html(STYLES)
+    prepare_window()
     _show(scores, transfers)
 
 
@@ -93,7 +77,10 @@ def _show(scores, transfers):
 def _show_panel(scores, transfers):
     page = page_title()
     head = st.container(
-        horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"
+        horizontal=True,
+        horizontal_alignment="distribute",
+        vertical_alignment="center",
+        key="chat head",
     )
     title = "**Помощник** :gray[страница «{}»]".format(page)
     head.markdown(title, width="content")
@@ -102,17 +89,17 @@ def _show_panel(scores, transfers):
     key = find_key()
     _start_over_with_new_file(scores, transfers)
     messages = st.session_state["chat_messages"]
-    talk = st.container(height=HEIGHT, border=False, autoscroll=True)
+    talk = st.container(height=HEIGHT, border=False, autoscroll=True, key="chat talk")
     with talk:
         if not messages:
             st.write(
                 "Отвечаю по открытой странице. Если ответ на другой, подскажу, "
-                "куда нажать."
+                "куда нажать. Окно можно двигать за заголовок и растягивать за края."
             )
         for number, message in enumerate(messages):
             _show_message(number, message)
         # Готовые вопросы: по ним видно, о чём здесь можно спросить.
-        if all(message["page"] != page for message in messages):
+        if all(message["place"] != _place(page) for message in messages):
             for idea in ready_questions(page, page_facts()):
                 st.button(idea, key="idea {}".format(idea), on_click=_pick, args=(idea,))
 
@@ -123,7 +110,7 @@ def _show_panel(scores, transfers):
         st.caption("Черновик ИИ. Номера и числа сверены с данными.")
     else:
         with st.expander("Сейчас отвечает программа. Подключить ИИ"):
-            ask_for_key("chat")
+            ask_for_key()
     question = st.session_state.pop("chat_question", None) or typed
     if not question:
         return
@@ -131,13 +118,24 @@ def _show_panel(scores, transfers):
         _bubble("trace-question", escape(question))
         with st.spinner("Смотрю на страницу"):
             reply = _answer(question, page, scores, transfers, messages, key)
-    messages.append({"page": page, "question": question, "reply": reply})
+    messages.append({"place": _place(page), "question": question, "reply": reply})
     st.rerun(scope="fragment")
+
+
+def _place(page):
+    """У каждого счёта и каждой группы готовые вопросы предлагаем заново."""
+    if page == GRAPH:
+        return page, st.session_state["account"]
+    return page, st.session_state.get("group")
 
 
 def _answer(question, page, scores, transfers, messages, key):
     facts = page_facts()
     is_first = not messages
+    if page == GRAPH and asks_to_explain(question):
+        question = EXPLAIN
+        if key:
+            return _explain_account(ready_questions(page, facts)[EXPLAIN], key)
     ready = ready_questions(page, facts).get(question)
     if ready:
         return Reply(ready, note=BY_PROGRAM)
@@ -155,11 +153,34 @@ def _answer(question, page, scores, transfers, messages, key):
     try:
         return _ask(message, page, labels.names(), key)
     except AiError as problem:
-        if isinstance(problem, KeyProblem):
-            forget_key()
-        reply = local_reply(question, page, facts)
-        reply.note = "{} Пока ответила программа.".format(problem)
-        return reply
+        return _instead_of_ai(local_reply(question, page, facts), problem)
+
+
+def _explain_account(ready, key):
+    """Записка об открытом счёте. ready: что ответить, если ИИ молчит."""
+    facts = explanation_facts()
+    try:
+        answer = _explain(facts, key)
+    except AiError as problem:
+        return _instead_of_ai(Reply(ready), problem)
+    return Reply(
+        explanation_text(answer),
+        names=facts.names,
+        hidden=answer.hidden,
+        model=answer.model,
+    )
+
+
+def _instead_of_ai(reply, problem):
+    if isinstance(problem, KeyProblem):
+        forget_key()
+    reply.note = "{} Пока ответила программа.".format(problem)
+    return reply
+
+
+@st.cache_data(show_spinner=False, max_entries=300)
+def _explain(facts, _key):
+    return explain(facts, _key)
 
 
 @st.cache_data(show_spinner=False, max_entries=500)
@@ -202,6 +223,16 @@ def _show_message(number, message):
             args=(reply.screen, reply.account),
         ):
             st.rerun()
+
+
+def real_names(text, names):
+    """Возвращает номера на место меток. Чужой текст экранируется."""
+
+    def replace(found):
+        name = names.get(find_label(found))
+        return "<b>{}</b>".format(escape(name)) if name else found.group()
+
+    return LABEL.sub(replace, escape(keep_numbers_whole(text)))
 
 
 def _bubble(kind, text):

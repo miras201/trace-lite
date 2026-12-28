@@ -3,7 +3,6 @@
 import pandas as pd
 import streamlit as st
 
-from trace_lite.ai_screen import explain_button, show_explanation
 from trace_lite.graph import (
     account_schemes,
     build_network,
@@ -15,7 +14,6 @@ from trace_lite.graph import (
 from trace_lite.graph_figure import draw_graph
 from trace_lite.links import find_links, keep_important, link_text
 from trace_lite.money import money_text, trace_money
-from trace_lite.notes import note_button
 from trace_lite.page_facts import graph_facts, remember_page
 from trace_lite.report import build_report
 from trace_lite.reviews import (
@@ -70,7 +68,6 @@ def show_graph(transactions, findings, scored, accounts, groups, file_name):
     )
     st.header("Граф связей: {}".format(account))
     _show_summary(account, accounts.loc[account])
-    show_explanation(account, transactions, findings, scored, accounts, groups)
 
     schemes = account_schemes(findings, transactions, account)
     scheme = None
@@ -138,7 +135,6 @@ def _show_summary(account, row):
             args=([account],),
             type="secondary" if is_marked else "primary",
         )
-        explain_button(account, action)
         outcome = st.session_state["outcomes"].get(account)
         if is_marked or outcome:
             action.markdown(
@@ -146,7 +142,6 @@ def _show_summary(account, row):
                     "red" if is_marked else "gray", outcome or "Отмечен для проверки"
                 )
             )
-        note_button("Граф → карточка счёта {}".format(account), action)
 
 
 def _scheme_transfers(transactions, scheme):
@@ -206,13 +201,6 @@ def _show_figure(transactions, scored, accounts, groups, account, scheme, contex
         theme=None,
         config={"displayModeBar": False, "scrollZoom": False},
     )
-    note_button(
-        "Граф → рисунок, счёт {}, {}, {}".format(
-            account,
-            RULE_NAMES[scheme.rule] if scheme else "без схемы",
-            context.lower(),
-        )
-    )
     st.caption(
         "Число в узле: риск счёта. Красный: высокий, оранжевый: средний, серый: "
         "низкий. Чёрная рамка: выбранный счёт. Квадрат: похож на магазин. Красные "
@@ -265,7 +253,6 @@ def _show_links(links, steps):
 
 def _show_path(transfers):
     st.subheader("Путь денег")
-    note_button("Граф → путь денег")
     rows = []
     previous = None
     for number, row in enumerate(transfers, start=1):
@@ -300,7 +287,6 @@ def _show_scenario(scheme):
     st.markdown("\n".join("- " + line for line in story))
     st.subheader("Что проверить")
     st.markdown("\n".join("- " + line for line in checks))
-    note_button("Граф → сценарий: {}".format(RULE_NAMES[scheme.rule]))
     st.caption(
         "Это предположение. Система видит только движение денег, "
         "решение принимает аналитик."
@@ -325,7 +311,6 @@ def _show_outcome(account):
         key=comment_key,
         on_change=lambda: set_comment(account, st.session_state[comment_key]),
     )
-    note_button("Граф → итог проверки")
 
 
 def _show_report(account, schemes, transactions, scored, accounts, source):
@@ -342,4 +327,3 @@ def _show_report(account, schemes, transactions, scored, accounts, source):
             source,
         )
         start_download(report, "report_{}.pdf".format(account), "application/pdf")
-    note_button("Граф → отчёт")

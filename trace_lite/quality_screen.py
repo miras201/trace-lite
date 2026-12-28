@@ -6,17 +6,16 @@ import pandas as pd
 import streamlit as st
 
 from trace_lite.loader import LoadError
-from trace_lite.notes import note_button
 from trace_lite.page_facts import no_answers_facts, quality_facts, remember_page
 from trace_lite.quality import (
     check,
     compare,
-    comparison_csv,
+    comparison_book,
     known_file,
     read_answers,
 )
 from trace_lite.text import format_money, format_number, plural
-from trace_lite.ui import card_html
+from trace_lite.ui import card_html, download_excel
 
 # Правила под этот файл не настраивали, поэтому проверка честная.
 CONTROL_FILE = "control"
@@ -38,7 +37,7 @@ LIMITS = {
         "на другом файле, control.csv."
     ),
 }
-# Каждая карточка раскрывает не больше стольких операций, остальные в CSV.
+# Каждая карточка раскрывает не больше стольких операций, остальные в файле Excel.
 MAX_OPERATIONS = 20
 
 MISSED_MEANING = (
@@ -95,7 +94,6 @@ def _known_file(transactions):
 
 
 def show_quality(file_name, transactions, scored, is_demo):
-    note_button("Качество → весь экран")
     loaded = _known_file(transactions)
     about_system = "Оценка самой системы"
     about_file = "Проверка файла {}".format(file_name)
@@ -198,13 +196,8 @@ def _show_result(title, quality, explained, limit):
         "В таблице у каждой операции есть оценка системы, правильный ответ и что вышло: "
         "нашли верно, пропустили, отметили зря или верно не тронули."
     )
-    st.download_button(
-        "Скачать таблицу с ответами",
-        comparison_csv(quality),
-        "comparison.csv",
-        "text/csv",
-        on_click="ignore",
-    )
+    if st.button("Скачать таблицу с ответами", key="comparison"):
+        download_excel("comparison.xlsx", comparison_book, quality)
 
 
 RESULT_CARD = (

@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from trace_lite.excel import DATE, MONEY, fill_sheet, save_book
 from trace_lite.loader import LoadError, load_transactions, split_lines
 from trace_lite.scoring import HIGH, score_file
-from trace_lite.text import excel_csv
 
 FOLDER = Path(__file__).parent.parent / "data" / "check"
 CHECK_FILES = ("hard_1", "hard_2", "test_3", "control")
@@ -33,6 +33,20 @@ RESULTS = {
     (False, True): "отметили зря",
     (False, False): "верно не тронули",
 }
+
+# Колонки файла для Excel: название, ширина, формат числа.
+COLUMNS = [
+    ("Операция", 12, None),
+    ("Что вышло", 17, None),
+    ("Риск", 7, None),
+    ("На самом деле", 15, None),
+    ("Вид", 32, None),
+    ("Дата и время", 17, DATE),
+    ("Отправитель", 15, None),
+    ("Получатель", 15, None),
+    ("Сумма", 16, MONEY),
+    ("Почему", 80, None),
+]
 
 
 @dataclass
@@ -150,24 +164,36 @@ def compare(scored, answers):
     )
 
 
-def comparison_csv(quality):
+def comparison_book(quality):
     """Все операции: что решила система, что на самом деле и чем это закончилось."""
-    source = quality.table
-    pairs = zip(source["is_scheme"], source["is_marked"])
-    table = pd.DataFrame(
-        {
-            "Операция": source[ID_COLUMN],
-            "Что вышло": [RESULTS[pair] for pair in pairs],
-            "Риск": source["risk_score"],
-            "На самом деле": source["is_scheme"].map({True: "схема", False: "честная"}),
-            "Вид": source["kind"],
-            "Время": source["timestamp"].dt.strftime("%d.%m.%Y %H:%M"),
-            "Отправитель": source["sender_account"],
-            "Получатель": source["receiver_account"],
-            "Сумма": source["amount"].round().astype(int),
-            "Причины": source["reasons"].str.replace("\n", "; "),
-        }
-    )
+    from openpyxl import Workbook
+
     order = {name: place for place, name in enumerate(RESULTS.values())}
-    table = table.sort_values("Что вышло", key=lambda names: names.map(order), kind="stable")
-    return excel_csv(table, ("Операция", "Вид", "Отправитель", "Получатель"))
+    table = quality.table
+    pairs = zip(table["is_scheme"], table["is_marked"])
+    table = table.assign(result=[RESULTS[pair] for pair in pairs])
+    # Внутри каждого итога порядок прежний: сверху самые рискованные.
+    table = table.sort_values("result", key=lambda names: names.map(order), kind="stable")
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Сравнение"
+    fill_sheet(
+        sheet,
+        COLUMNS,
+        (
+            [
+                row.transaction_id,
+                row.result,
+                row.risk_score,
+                "схема" if row.is_scheme else "честная",
+                row.kind,
+                row.timestamp.to_pydatetime().replace(microsecond=0),
+                row.sender_account,
+                row.receiver_account,
+                row.amount,
+                row.reasons,
+            ]
+            for row in table.itertuples(index=False)
+        ),
+    )
+    return save_book(book)

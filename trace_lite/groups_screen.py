@@ -5,7 +5,6 @@ import streamlit as st
 from trace_lite.graph import MAX_CIRCLE, build_network, place_group
 from trace_lite.graph_figure import draw_graph
 from trace_lite.money import money_text
-from trace_lite.notes import note_button
 from trace_lite.page_facts import group_facts, groups_facts, remember_page
 from trace_lite.report import build_group_report
 from trace_lite.reviews import account_labels, toggle_accounts
@@ -57,7 +56,6 @@ def show_groups(transactions, groups, scored, accounts, file_name):
         return
 
     remember_page("Группы", groups_facts, groups)
-    note_button("Группы → весь экран")
     st.write(
         "Группа: подозрительные схемы, в которых участвует один и тот же счёт. "
         "Сверху группы, в которые вошло больше денег."
@@ -178,7 +176,6 @@ def _show_group(transactions, group, number, scored, accounts, source):
             "просто заплатил или получил деньги. Связь может быть случайной."
         )
         st.markdown(_bullets(group.weak_story))
-    note_button("Группы → группа {}".format(number + 1))
 
 
 def _show_first_to_check(group, accounts):
