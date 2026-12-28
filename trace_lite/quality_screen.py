@@ -28,6 +28,10 @@ LIMITS = {
         "По этому файлу правила настраивали, поэтому результат выше обычного. "
         "Честная проверка на другом файле, hard_2.csv."
     ),
+    "test_3": (
+        "Правила под этот файл не настраивали. Но операции в нём придумала команда, "
+        "поэтому на настоящих данных результат может быть хуже."
+    ),
 }
 # Каждая карточка раскрывает не больше стольких операций, остальные в CSV.
 MAX_OPERATIONS = 20
@@ -42,16 +46,16 @@ FALSE_MEANING = (
     "время на проверку и увидит, что всё в порядке."
 )
 
-# Почему система ошибается: разобрали каждый случай в двух проверочных файлах.
+# Почему система ошибается: разобрали каждый случай в проверочных файлах.
 MISSED_WHY = {
     "Разделили и собрали": (
         "Счёт отправил четыре крупных перевода подряд, а других операций у него мало. "
         "Поэтому крупные суммы показались системе обычными для него. Вторую половину "
-        "схемы, где деньги собрали на одном счёте, она нашла."
+        "схемы, где деньги собрали на одном счёте, она нашла почти всю."
     ),
     "Сборщик": (
-        "Первый платёж пришёл почти на сутки раньше остальных, и система начала "
-        "считать сбор со следующего."
+        "Первый платёж пришёл намного раньше остальных, и система начала считать сбор "
+        "со следующего."
     ),
 }
 FALSE_WHY = {
@@ -82,30 +86,41 @@ def _known_file(transactions):
     return known_file(transactions)
 
 
-def show_quality(file_name, transactions, scored):
+def show_quality(file_name, transactions, scored, is_demo):
     note_button("Качество → весь экран")
+    loaded = _known_file(transactions)
+    about_system = "Оценка самой системы"
+    about_file = "Проверка файла {}".format(file_name)
+    # К файлу кейса ответов нет ни у кого, кроме жюри, поэтому начинаем с системы.
+    chosen = st.radio(
+        "Что показать",
+        [about_system, about_file],
+        index=0 if is_demo else 1,
+        key="quality part {}".format(st.session_state["file_id"]),
+        horizontal=True,
+    )
+    if chosen == about_system:
+        _show_system_grade()
+    elif loaded is None:
+        _show_file_check(file_name, scored)
+    else:
+        _show_result("Результат на {}.csv".format(loaded), _check(loaded), explained=True)
+        st.caption(LIMITS[loaded])
+
+
+def _show_system_grade():
     st.write(
         "Насколько часто система права? Мы устроили ей контрольную: взяли 1 000 "
         "вымышленных операций, про которые заранее известно, какие из схем, а какие "
         "честные. Система ответов не видела. Ниже её отметки (риск 70 и выше) "
         "сравниваются с правильными ответами."
     )
-    loaded = _known_file(transactions)
-    own, error = _own_quality(scored) if loaded is None else (None, "")
-    if own is not None:
-        _show_result("Результат на файле {}".format(file_name), own, explained=False)
-    elif loaded is None:
-        st.info(
-            "Это отдельная контрольная, а не загруженный файл. Проверить так сам "
-            "{} нельзя: правильных ответов к нему у нас нет.".format(_plain(file_name))
-        )
-        _show_result("Результат контрольной", _check(CONTROL_FILE), explained=True)
-        st.caption(LIMITS[CONTROL_FILE])
-    else:
-        _show_result("Результат на {}.csv".format(loaded), _check(loaded), explained=True)
-        st.caption(LIMITS[loaded])
-    if loaded is None:
-        _show_own_answers(file_name, error)
+    st.info(
+        "Эти числа про систему, а не про загруженный файл. Они одинаковые для любого "
+        "файла и изменятся, только если поменять правила."
+    )
+    _show_result("Результат контрольной", _check(CONTROL_FILE), explained=True)
+    st.caption(LIMITS[CONTROL_FILE])
 
 
 def _plain(file_name):
@@ -113,37 +128,29 @@ def _plain(file_name):
     return "`{}`".format(file_name.replace("`", "'"))
 
 
-def _answers_key():
-    return "answers {}".format(st.session_state["file_id"])
-
-
-def _own_quality(scored):
-    """Качество на загруженном файле, если к нему дали ответы, и текст ошибки."""
-    uploaded = st.session_state.get(_answers_key())
+def _show_file_check(file_name, scored):
+    """Результат на загруженном файле. Без правильных ответов его не посчитать."""
+    place = st.container()
+    uploaded = st.file_uploader(
+        "Правильные ответы: CSV с колонками transaction_id и is_fraud, "
+        "где 1 из схемы, 0 честная",
+        type="csv",
+        key="answers {}".format(st.session_state["file_id"]),
+    )
     if uploaded is None:
-        return None, ""
-    try:
-        return compare(scored, read_answers(uploaded.getvalue())), ""
-    except LoadError as error:
-        return None, str(error)
-
-
-def _show_own_answers(file_name, error):
-    """Нужно тем, у кого есть правильные ответы, например жюри."""
-    with st.expander(
-        "Для жюри: проверить систему на своих ответах",
-        expanded=st.session_state.get(_answers_key()) is not None,
-    ):
-        st.write(
-            "Если вы знаете, какие операции в {} на самом деле из схем, загрузите "
-            "список: CSV с колонками transaction_id и is_fraud, где 1 из схемы, "
-            "0 честная. Экран посчитает результат на этом файле.".format(
+        place.write(
+            "Чтобы посчитать, где система права, а где ошиблась на {}, нужны "
+            "правильные ответы к нему. Без них чисел здесь нет.".format(
                 _plain(file_name)
             )
         )
-        st.file_uploader("Файл с ответами", type="csv", key=_answers_key())
-        if error:
-            st.error(error)
+        return
+    try:
+        quality = compare(scored, read_answers(uploaded.getvalue()))
+    except LoadError as error:
+        st.error(str(error))
+        return
+    _show_result("Результат на {}".format(file_name), quality, explained=False)
 
 
 def _show_result(title, quality, explained):

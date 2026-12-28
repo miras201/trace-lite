@@ -398,6 +398,11 @@ def analyse(raw):
     return result, findings, scored, accounts, groups
 
 
+def is_demo(raw):
+    """Файл кейса. Git на Windows меняет концы строк, поэтому их не сравниваем."""
+    return raw.splitlines() == DEMO_FILE.read_bytes().splitlines()
+
+
 def prepare_state(raw):
     """Начальные значения. У каждого файла свои отметки и выбранный счёт."""
     file_id = sha256(raw).hexdigest()
@@ -458,7 +463,7 @@ def main():
     elif screen == "Находки":
         show_findings(transactions, findings)
     elif screen == "Качество":
-        show_quality(file_name, transactions, scored)
+        show_quality(file_name, transactions, scored, is_demo(raw))
     else:
         show_data(result)
     scroll_to_top_on_new_screen(screen)

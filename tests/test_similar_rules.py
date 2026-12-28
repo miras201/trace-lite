@@ -5,7 +5,7 @@ import pytest
 from tests.test_rules import make
 from trace_lite.cities import shortest_trip
 from trace_lite.groups import find_groups
-from trace_lite.quality import check
+from trace_lite.quality import CHECK_FILES, check
 from trace_lite.rules import PEACEFUL, SIMILAR
 from trace_lite.scoring import HIGH, score_file
 from trace_lite.search import find_all
@@ -100,7 +100,7 @@ def test_trip_time_depends_on_distance():
     assert shortest_trip("Астана", "Неизвестный").total_seconds() == 2 * 3600
 
 
-@pytest.mark.parametrize("name", ["hard_1", "hard_2"])
+@pytest.mark.parametrize("name", CHECK_FILES)
 def test_quality_on_hidden_schemes(name):
     """Границы чуть ниже измеренного: тест ловит ухудшение правил."""
     quality = check(name)
