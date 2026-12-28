@@ -52,13 +52,13 @@ def test_every_mistake_is_explained(name):
 
 
 def test_comparison_file_has_every_result():
-    quality = check("hard_2")
+    quality = check("control")
     text = comparison_csv(quality).decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(text), delimiter=";"))
     counts = {name: 0 for name in RESULTS.values()}
     for row in rows:
         counts[row["Что вышло"]] += 1
-    assert list(counts.values()) == [64, 5, 12, 919]
+    assert list(counts.values()) == [56, 3, 9, 932]
 
 
 def test_check_file_is_recognized_with_windows_line_ends():
@@ -107,7 +107,7 @@ def test_version_is_always_visible():
 def test_system_grade_does_not_pretend_to_be_about_file():
     app = open_quality()
     assert app.radio[0].value == "Оценка самой системы"
-    assert rates(app) == ["93%", "84%"]
+    assert rates(app) == ["95%", "86%"]
     assert "а не про загруженный файл" in app.info[0].value
     app.radio[0].set_value("Проверка файла transactions.csv").run()
     assert rates(app) == []
