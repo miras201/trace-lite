@@ -1,5 +1,6 @@
 """Проходит путь аналитика: файл, список рисков, граф, отметка."""
 
+import re
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -77,3 +78,11 @@ def test_whole_group_can_be_marked_and_unmarked():
     click(app, "Граф")
     assert app.session_state["graph_open"]
     assert not app.exception
+
+
+def test_styles_do_not_share_place_with_messages():
+    """Блок из одних стилей Streamlit кладёт к st.toast, и сообщение его стирает."""
+    pages = [text.proto.body for text in open_demo().get("html")]
+    assert any("st-key-marked-card" in page for page in pages)
+    for page in pages:
+        assert re.sub(r"<style>.*?</style>", "", page, flags=re.DOTALL).strip()

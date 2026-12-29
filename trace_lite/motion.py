@@ -343,9 +343,8 @@ PLAY = (
 )
 
 
-def prepare_motion():
-    st.html(STYLES)
-    st.html(SCRIPT, unsafe_allow_javascript=True)
+def prepare_motion(styles):
+    st.html(styles + STYLES + SCRIPT, unsafe_allow_javascript=True)
 
 
 def play_button():

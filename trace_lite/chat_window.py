@@ -244,5 +244,5 @@ SCRIPT = """
 
 
 def prepare_window():
-    st.html(STYLES)
-    st.html(SCRIPT, unsafe_allow_javascript=True)
+    # Вместе, а не двумя блоками: почему, написано в ui.apply_styles.
+    st.html(STYLES + SCRIPT, unsafe_allow_javascript=True)
